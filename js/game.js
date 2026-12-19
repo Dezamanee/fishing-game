@@ -753,13 +753,13 @@ function updateReelGame(dt) {
   const field = fishField();
 
   if (dt > 0) {
-    // белая зона с инерцией: нажал — плавно и небыстро разгоняется вправо,
-    // отпустил — скользит с тормозным путём и едет влево
-    const rightSpeed = 300, leftSpeed = 240; // px/с по дорожке
+    // белая зона с инерцией: чуть быстрее рыбки (макс. 250 px/с),
+    // нажал — разгоняется вправо, отпустил — скользит с тормозным путём и едет влево
+    const rightSpeed = 330, leftSpeed = 290; // px/с по дорожке (рыба: 120–250)
     if (game.zoneHold) {
-      r.zoneVel = Math.min(rightSpeed, r.zoneVel + 1150 * dt); // плавный разгон
+      r.zoneVel = Math.min(rightSpeed, r.zoneVel + 1700 * dt); // разгон с инерцией
     } else {
-      r.zoneVel = Math.max(-leftSpeed, r.zoneVel - 760 * dt);  // торможение и скольжение влево
+      r.zoneVel = Math.max(-leftSpeed, r.zoneVel - 1150 * dt); // торможение и скольжение влево
     }
     r.zoneX += (r.zoneVel / field.zoneRange) * dt;
     if (r.zoneX <= 0) { r.zoneX = 0; if (r.zoneVel < 0) r.zoneVel = 0; }
