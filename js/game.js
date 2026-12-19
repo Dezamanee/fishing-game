@@ -663,29 +663,32 @@ function updateFight(dt) {
     r.effort = smooth(r.effort, hold ? 1 : 0, 8);
     r.pull = smooth(r.pull, runNow ? 1 : 0, 6);
 
-    // шаги вдоль пирса: подматываем — шагаем назад, рыба тянет — тянет вперёд
+    // Движение вдоль пирса: подматываешь — тянет удочку на себя с чуть-чуть назад,
+    // отпустил клавишу и рыба тянет — она волочёт его вперёд (вправо, к воде)
     const prevOffset = r.offsetX;
-    if (r.effort > 0.2) r.offsetX -= dt * 30 * r.effort;
-    if (r.pull > 0.2 && !hold) r.offsetX += dt * 20 * r.pull;
-    r.offsetX = Math.max(-92, Math.min(10, r.offsetX));
+    if (r.effort > 0.2) r.offsetX -= dt * 6 * r.effort;
+    if (r.pull > 0.2 && !hold) r.offsetX += dt * 26 * r.pull;
+    r.offsetX = Math.max(-70, Math.min(50, r.offsetX));
     const speed = Math.abs(r.offsetX - prevOffset) / Math.max(dt, 1e-4);
-    const moving = speed > 4 || r.effort > 0.25 || r.pull > 0.25;
-    r.stepAmp = smooth(r.stepAmp, moving ? 1 : 0.1, 7);
+    const walking = speed > 9 || r.pull > 0.25;
+    r.stepAmp = smooth(r.stepAmp, walking ? 1 : (r.effort > 0.25 ? 0.45 : 0.1), 7);
     r.phase += dt * (3.5 + 0.16 * speed) * (r.stepAmp > 0.2 ? 1 : 0.15);
   }
 
+  // Потягивание удочки на себя вверх при подмотке: циклический рывок
+  const tug = r.effort * (0.5 + 0.5 * Math.sin(r.phase * 2));
   const pose = {
     offsetX: r.offsetX,
-    hipDrop: 1.8 * r.effort + 1.0 * r.pull + 0.9 * Math.abs(Math.sin(r.phase)) * r.stepAmp,
-    lean0: -7.5 * r.effort + 4.5 * r.pull,
-    bend1: -2.2 * r.effort + 2.0 * r.pull,
-    bend2: -1.4 * r.effort + 1.5 * r.pull,
-    headTilt: 2.2 * r.effort - 1.8 * r.pull,
-    armR: -8 * r.effort + 5 * r.pull,
-    elbowR: -14 * r.effort + 10 * r.pull + 5 * r.tension,
-    armL: -6 * r.effort + 4 * r.pull,
-    elbowL: -12 * r.effort + 8 * r.pull,
-    rod: 6 + 12 * r.tension + 6 * r.pull - 6 * r.effort,
+    hipDrop: 1.8 * r.effort + 1.0 * r.pull + 2.2 * tug + 0.9 * Math.abs(Math.sin(r.phase)) * r.stepAmp,
+    lean0: -7.5 * r.effort + 4.5 * r.pull - 2.0 * tug,
+    bend1: -2.2 * r.effort + 2.0 * r.pull - 1.5 * tug,
+    bend2: -1.4 * r.effort + 1.5 * r.pull - 1.0 * tug,
+    headTilt: 2.2 * r.effort - 1.8 * r.pull + 1.5 * tug,
+    armR: -8 * r.effort + 5 * r.pull - 6 * tug,
+    elbowR: -14 * r.effort + 10 * r.pull + 5 * r.tension - 12 * tug,
+    armL: -6 * r.effort + 4 * r.pull - 5 * tug,
+    elbowL: -12 * r.effort + 8 * r.pull - 10 * tug,
+    rod: 6 + 12 * r.tension + 8 * r.pull - 16 * tug,
     phase: r.phase,
     stepAmp: r.stepAmp
   };
