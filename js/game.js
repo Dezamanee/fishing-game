@@ -1356,20 +1356,53 @@ function drawSceneryStatic(g) {
   villageLights = [];
   villageReflectionBands = [];
 
-  // дальний хребет в голубоватой дымке
-  g.fillStyle = "rgba(118, 148, 144, 0.55)";
+  // 1) самые дальние холмы в голубоватой дымке
+  const farHills = g.createLinearGradient(0, wy - 140, 0, wy);
+  farHills.addColorStop(0, "rgba(178, 204, 214, 0.80)");
+  farHills.addColorStop(0.55, "rgba(142, 174, 188, 0.76)");
+  farHills.addColorStop(1, "rgba(116, 152, 166, 0.68)");
+  g.fillStyle = farHills;
   g.beginPath();
   g.moveTo(0, wy);
-  g.lineTo(0, wy - 34);
-  g.quadraticCurveTo(160, wy - 62, 330, wy - 38);
-  g.quadraticCurveTo(500, wy - 18, 640, wy - 50);
-  g.quadraticCurveTo(800, wy - 82, 980, wy - 52);
-  g.quadraticCurveTo(1130, wy - 28, 1280, wy - 46);
+  g.lineTo(0, wy - 62);
+  g.quadraticCurveTo(130, wy - 116, 320, wy - 88);
+  g.quadraticCurveTo(470, wy - 64, 620, wy - 106);
+  g.quadraticCurveTo(760, wy - 142, 900, wy - 98);
+  g.quadraticCurveTo(1030, wy - 58, 1150, wy - 110);
+  g.quadraticCurveTo(1235, wy - 140, 1280, wy - 96);
   g.lineTo(W, wy);
   g.closePath();
   g.fill();
 
-  // основной берег с плавными холмами
+  // 2) средние холмы — зеленее, с освещёнными склонами
+  const midHills = g.createLinearGradient(0, wy - 104, 0, wy);
+  midHills.addColorStop(0, "rgba(136, 174, 154, 0.94)");
+  midHills.addColorStop(0.5, "rgba(108, 148, 120, 0.94)");
+  midHills.addColorStop(1, "rgba(92, 130, 104, 0.92)");
+  g.fillStyle = midHills;
+  g.beginPath();
+  g.moveTo(0, wy);
+  g.lineTo(0, wy - 44);
+  g.quadraticCurveTo(170, wy - 96, 360, wy - 62);
+  g.quadraticCurveTo(520, wy - 30, 660, wy - 76);
+  g.quadraticCurveTo(815, wy - 118, 975, wy - 70);
+  g.quadraticCurveTo(1115, wy - 32, 1280, wy - 74);
+  g.lineTo(W, wy);
+  g.closePath();
+  g.fill();
+  // солнечные блики на правых склонах средних холмов
+  g.fillStyle = "rgba(214, 232, 170, 0.22)";
+  g.beginPath();
+  g.ellipse(1030, wy - 52, 185, 24, -0.08, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(760, wy - 82, 125, 18, -0.12, 0, Math.PI * 2);
+  g.fill();
+  g.beginPath();
+  g.ellipse(120, wy - 62, 130, 16, 0.08, 0, Math.PI * 2);
+  g.fill();
+
+  // 3) ближний берег с плавными холмами (на нём деревня и лес)
   const hillGrad = g.createLinearGradient(0, wy - 70, W, wy);
   hillGrad.addColorStop(0, "#5d8160");
   hillGrad.addColorStop(0.55, "#6b8f63");
@@ -1388,6 +1421,22 @@ function drawSceneryStatic(g) {
   g.beginPath();
   g.ellipse(1010, wy - 28, 220, 26, -0.05, 0, Math.PI * 2);
   g.fill();
+  // мягкие линии складок холмов
+  g.strokeStyle = "rgba(48, 80, 54, 0.22)";
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(420, wy - 16);
+  g.quadraticCurveTo(530, wy - 50, 660, wy - 32);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(900, wy - 22);
+  g.quadraticCurveTo(1020, wy - 54, 1180, wy - 32);
+  g.stroke();
+  g.strokeStyle = "rgba(70, 108, 80, 0.20)";
+  g.beginPath();
+  g.moveTo(40, wy - 20);
+  g.quadraticCurveTo(150, wy - 48, 290, wy - 30);
+  g.stroke();
   g.fillStyle = "rgba(60, 78, 50, 0.55)";
   g.fillRect(0, wy - 7, W, 7);
 
