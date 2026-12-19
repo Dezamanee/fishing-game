@@ -9,8 +9,8 @@ html, body {
 }
 
 #game-wrap {
-  width: 100%;
-  height: 100%;
+  width: 100vw;
+  height: 100vh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -18,11 +18,9 @@ html, body {
 
 #game {
   display: block;
+  width: 100vw;
+  height: 100vh;
   background: #6fb7e8;
-  max-width: 100vw;
-  max-height: 100vh;
-  aspect-ratio: 16 / 9;
   image-rendering: pixelated;
-  box-shadow: 0 0 40px rgba(0, 0, 0, 0.5);
   cursor: pointer;
 }
