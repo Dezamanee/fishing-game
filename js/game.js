@@ -723,8 +723,8 @@ const FISHZONE = {
   bottomMargin: 14,
   zoneW: 104,
   zoneH: 32,
-  fishW: 52,
-  fishH: 30,
+  fishW: 62,
+  fishH: 34,
   laneH: 40
 };
 
@@ -3181,33 +3181,365 @@ function drawRigFisherman() {
 }
 
 // Иконка рыбки: assets/fish.png, а если файла ещё нет — нарисованная заглушка
+// ---------- ДЕТАЛИЗИРОВАННАЯ ПИКСЕЛЬНАЯ РЫБА ----------
+const fishSpriteCache = {};
+
+function fishShade(hex, amt) {
+  let h = (hex || "#7fa33a").replace("#", "");
+  if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+  let r = parseInt(h.slice(0, 2), 16);
+  let g = parseInt(h.slice(2, 4), 16);
+  let b = parseInt(h.slice(4, 6), 16);
+  if (amt >= 0) {
+    r += (252 - r) * amt;
+    g += (246 - g) * amt;
+    b += (214 - b) * amt;
+  } else {
+    const k = 1 + amt;
+    r *= k;
+    g *= k;
+    b *= k;
+  }
+  return `rgb(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(0, Math.min(255, Math.round(g)))},${Math.max(0, Math.min(255, Math.round(b)))})`;
+}
+
+// Пиксельная линия (без сглаживания): 1px квадратики по алгоритму Брезенхэма
+function fishPixelLine(g, x0, y0, x1, y1, color) {
+  g.fillStyle = color;
+  x0 = Math.round(x0); y0 = Math.round(y0);
+  x1 = Math.round(x1); y1 = Math.round(y1);
+  const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
+  const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+  let err = dx - dy;
+  for (let guard = 0; guard < 2000; guard++) {
+    g.fillRect(x0, y0, 1, 1);
+    if (x0 === x1 && y0 === y1) break;
+    const e2 = 2 * err;
+    if (e2 > -dy) { err -= dy; x0 += sx; }
+    if (e2 < dx) { err += dx; y0 += sy; }
+  }
+}
+
+// Пиксельная заливка полигона (построчно, целые квадратики)
+function fishPixelPoly(g, pts, color) {
+  let minY = Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p[1] < minY) minY = p[1];
+    if (p[1] > maxY) maxY = p[1];
+  }
+  g.fillStyle = color;
+  const y0 = Math.floor(minY), y1 = Math.ceil(maxY);
+  for (let y = y0; y <= y1; y++) {
+    const yc = y + 0.5;
+    const xs = [];
+    for (let i = 0; i < pts.length; i++) {
+      const [ax, ay] = pts[i];
+      const [bx, by] = pts[(i + 1) % pts.length];
+      if ((ay <= yc && by > yc) || (by <= yc && ay > yc)) {
+        xs.push(ax + (yc - ay) / (by - ay) * (bx - ax));
+      }
+    }
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const xa = Math.floor(xs[i]);
+      const xb = Math.ceil(xs[i + 1]);
+      if (xb > xa) g.fillRect(xa, y, xb - xa, 1);
+    }
+  }
+}
+
+function fishPixelDisc(g, cx, cy, r, color) {
+  g.fillStyle = color;
+  cx = Math.round(cx); cy = Math.round(cy);
+  for (let dy = -r; dy <= r; dy++) {
+    const span = Math.floor(Math.sqrt(Math.max(0, r * r - dy * dy)));
+    g.fillRect(cx - span, cy + dy, span * 2 + 1, 1);
+  }
+}
+
+// Маленькая дуга-чешуйка: тёмный контур + светлый блик
+function fishScaleMark(g, x, y, sw, sh, dark, hi) {
+  const half = Math.max(1, Math.round(sw * 0.42));
+  const hh = Math.max(2, Math.round(sh * 0.7));
+  const midY = y + Math.max(1, Math.round(hh * 0.45));
+  fishPixelLine(g, x - half, y, x - half + 1, midY, dark);
+  fishPixelLine(g, x - half + 1, midY, x, y + hh, dark);
+  fishPixelLine(g, x, y + hh, x + half - 1, midY, dark);
+  fishPixelLine(g, x + half - 1, midY, x + half, y, dark);
+  g.fillStyle = hi;
+  g.fillRect(x - half + 1, y + 1, 1, Math.max(1, Math.round(sh * 0.25)));
+}
+
+// Полная попиксельная рыбка: отдельные голова (жабра, глаз, рот),
+// туловище в несколько тонов со множеством чешуек, хвост и плавники с лучами
+function makeFishSprite(color, w, h) {
+  w = Math.max(28, Math.round(w));
+  h = Math.max(18, Math.round(h));
+  const cv = document.createElement("canvas");
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext("2d");
+  const body = color || "#7fa33a";
+  const backDark = fishShade(body, -0.42);
+  const backMid = fishShade(body, -0.18);
+  const bodyMain = body;
+  const belly = fishShade(body, 0.32);
+  const bellyLight = fishShade(body, 0.55);
+  const outline = fishShade(body, -0.72);
+  const finDark = fishShade(body, -0.3);
+  const finMid = fishShade(body, -0.05);
+  const finLight = fishShade(body, 0.35);
+  const scaleDark = fishShade(body, -0.32);
+  const scaleHi = fishShade(body, 0.36);
+
+  const noseX = w * 0.97;
+  const tailX = w * 0.31;
+  const bodyLen = noseX - tailX;
+  const cy = h * 0.54;
+  const b = h * 0.25;
+  const profAt = (x) => {
+    const u = (noseX - x) / bodyLen;
+    if (u <= 0.015 || u >= 1) return 0;
+    return Math.pow(Math.max(0, Math.sin(Math.PI * u)), 0.72) * b;
+  };
+  const topAt = (x) => cy - profAt(x) * 1.02;
+  const botAt = (x) => cy + profAt(x) * 0.9;
+
+  // 1) ХВОСТОВОЙ ПЛАВНИК — вилкообразный, из двух лопастей с лучами
+  const tailPts = [
+    [tailX + 1, cy - b * 0.52],
+    [w * 0.035, cy - b * 1.08],
+    [w * 0.115, cy - b * 0.34],
+    [w * 0.17, cy],
+    [w * 0.115, cy + b * 0.38],
+    [w * 0.035, cy + b * 1.1],
+    [tailX + 1, cy + b * 0.5]
+  ];
+  fishPixelPoly(g, tailPts, finDark);
+  const tailInner = tailPts.map(([px, py]) => [tailX + (px - tailX) * 0.84 + 2, cy + (py - cy) * 0.82]);
+  fishPixelPoly(g, tailInner, finMid);
+  const rayX = [w * 0.05, w * 0.07, w * 0.1, w * 0.1, w * 0.07, w * 0.05];
+  const rayY = [-b * 0.98, -b * 0.6, -b * 0.24, b * 0.28, b * 0.62, b * 1.0];
+  const rayBaseY = [-b * 0.34, -b * 0.24, -b * 0.1, b * 0.12, b * 0.26, b * 0.34];
+  for (let i = 0; i < rayX.length; i++) {
+    fishPixelLine(g, tailX, cy + rayBaseY[i], rayX[i], cy + rayY[i], i % 2 ? finLight : finDark);
+  }
+  fishPixelLine(g, tailX + 1, cy - b * 0.52, w * 0.035, cy - b * 1.08, outline);
+  fishPixelLine(g, w * 0.035, cy - b * 1.08, w * 0.115, cy - b * 0.34, outline);
+  fishPixelLine(g, w * 0.115, cy - b * 0.34, w * 0.17, cy, outline);
+  fishPixelLine(g, w * 0.17, cy, w * 0.115, cy + b * 0.38, outline);
+  fishPixelLine(g, w * 0.115, cy + b * 0.38, w * 0.035, cy + b * 1.1, outline);
+  fishPixelLine(g, w * 0.035, cy + b * 1.1, tailX + 1, cy + b * 0.5, outline);
+
+  // 2) СПИННОЙ ПЛАВНИК — колючий, сверху
+  const dfX0 = tailX + bodyLen * 0.38;
+  const dfX1 = tailX + bodyLen * 0.74;
+  const dfW = dfX1 - dfX0;
+  const dB = (x) => Math.round(topAt(x)) + 1;
+  const dorsalPts = [
+    [dfX0, dB(dfX0)],
+    [dfX0 + dfW * 0.1, dB(dfX0) - b * 0.7],
+    [dfX0 + dfW * 0.26, dB(dfX0 + dfW * 0.26) - b * 0.32],
+    [dfX0 + dfW * 0.44, dB(dfX0 + dfW * 0.44) - b * 0.76],
+    [dfX0 + dfW * 0.64, dB(dfX0 + dfW * 0.64) - b * 0.38],
+    [dfX0 + dfW * 0.82, dB(dfX0 + dfW * 0.82) - b * 0.46],
+    [dfX1, dB(dfX1) - b * 0.12],
+    [dfX1, dB(dfX1) + 2]
+  ];
+  fishPixelPoly(g, dorsalPts, finDark);
+  fishPixelPoly(g, dorsalPts.map(([px, py]) => [px, cy - (cy - py) * 0.78]), finMid);
+  for (let i = 1; i < dorsalPts.length - 1; i++) {
+    const [px, py] = dorsalPts[i];
+    fishPixelLine(g, px, py, px - 1, dB(px) + 1, i % 2 ? finLight : finDark);
+  }
+  for (let i = 0; i < dorsalPts.length - 2; i++) {
+    fishPixelLine(g, dorsalPts[i][0], dorsalPts[i][1], dorsalPts[i + 1][0], dorsalPts[i + 1][1], outline);
+  }
+
+  // 3) АНАЛЬНЫЙ ПЛАВНИК — снизу ближе к хвосту
+  const afX0 = tailX + bodyLen * 0.22;
+  const afX1 = tailX + bodyLen * 0.46;
+  const afW = afX1 - afX0;
+  const aB = (x) => Math.round(botAt(x)) - 1;
+  const analPts = [
+    [afX0, aB(afX0)],
+    [afX1, aB(afX1)],
+    [afX1 - afW * 0.18, aB(afX1) + b * 0.56],
+    [afX1 - afW * 0.46, aB(afX1 - afW * 0.46) + b * 0.36],
+    [afX0 + afW * 0.14, aB(afX0) + b * 0.28]
+  ];
+  fishPixelPoly(g, analPts, finDark);
+  fishPixelPoly(g, analPts.map(([px, py]) => [px, cy + (py - cy) * 0.76]), finMid);
+  for (let i = 0; i < analPts.length; i++) {
+    const [x1, y1] = analPts[i];
+    const [x2, y2] = analPts[(i + 1) % analPts.length];
+    fishPixelLine(g, x1, y1, x2, y2, outline);
+  }
+  for (let i = 1; i <= 3; i++) {
+    const xx = afX0 + afW * i / 4;
+    fishPixelLine(g, xx, aB(xx) - 1, xx - afW * 0.06, aB(xx) + b * 0.3, i % 2 ? finLight : finDark);
+  }
+
+  // 4) БРЮШНЫЕ ПЛАВНИКИ — пара снизу посередине
+  const pfX = tailX + bodyLen * 0.52;
+  const pfY = Math.round(botAt(pfX)) - 1;
+  const pfPts = [
+    [pfX - bodyLen * 0.04, pfY],
+    [pfX + bodyLen * 0.06, pfY],
+    [pfX - bodyLen * 0.01, pfY + b * 0.5],
+    [pfX - bodyLen * 0.07, pfY + b * 0.3]
+  ];
+  fishPixelPoly(g, pfPts, finMid);
+  for (let i = 0; i < pfPts.length; i++) {
+    const [x1, y1] = pfPts[i];
+    const [x2, y2] = pfPts[(i + 1) % pfPts.length];
+    fishPixelLine(g, x1, y1, x2, y2, outline);
+  }
+  fishPixelLine(g, pfX, pfY, pfX - bodyLen * 0.03, pfY + b * 0.36, finLight);
+
+  // 5) ТУЛОВИЩЕ — попиксельные срезы: тёмная спина, светлое брюхо, контур
+  const xStart = Math.floor(tailX);
+  const xEnd = Math.ceil(noseX);
+  for (let x = xStart; x <= xEnd; x++) {
+    const prof = profAt(x);
+    if (prof < 0.6) continue;
+    const topY = Math.round(topAt(x));
+    const botY = Math.round(botAt(x));
+    const depth = botY - topY;
+    if (depth < 2) continue;
+    const backH = Math.max(2, Math.round(depth * 0.27));
+    const bellyH = Math.max(2, Math.round(depth * 0.3));
+    const midBand = Math.max(1, Math.round(depth * 0.12));
+    g.fillStyle = backDark;
+    g.fillRect(x, topY, 1, backH);
+    g.fillStyle = backMid;
+    g.fillRect(x, topY + backH, 1, midBand);
+    g.fillStyle = bodyMain;
+    g.fillRect(x, topY + backH + midBand, 1, Math.max(0, botY - bellyH - (topY + backH + midBand)));
+    g.fillStyle = belly;
+    g.fillRect(x, botY - bellyH, 1, bellyH);
+    const bl = Math.max(1, Math.round(bellyH * 0.45));
+    g.fillStyle = bellyLight;
+    g.fillRect(x, botY - bl, 1, bl);
+    g.fillStyle = outline;
+    g.fillRect(x, topY, 1, 1);
+    g.fillRect(x, botY, 1, 1);
+  }
+
+  // 6) ЖАБЕРНАЯ КРЫШКА — граница головы и туловища
+  const gillX = noseX - bodyLen * 0.26;
+  const gTop = Math.round(cy - profAt(gillX) * 0.86);
+  const gBot = Math.round(cy + profAt(gillX) * 0.78);
+  for (let y = gTop; y <= gBot; y++) {
+    const t = (y - cy) / Math.max(1, b * 0.9);
+    const bend = Math.round((1 - Math.min(1, t * t)) * bodyLen * 0.045);
+    const xx = Math.round(gillX) + bend;
+    g.fillStyle = outline;
+    g.fillRect(xx, y, 1, 1);
+    if (y % 2 === 0) {
+      g.fillStyle = backDark;
+      g.fillRect(xx + 1, y, 1, 1);
+    }
+    if (y > cy - profAt(gillX) * 0.4 && y < cy + profAt(gillX) * 0.2) {
+      g.fillStyle = scaleHi;
+      g.fillRect(xx - 1, y, 1, 1);
+    }
+  }
+  g.fillStyle = bellyLight;
+  g.fillRect(Math.round(gillX + bodyLen * 0.1), Math.round(cy - b * 0.36), 2, 1);
+
+  // 7) ЧЕШУЯ — ряды перекрывающихся дуг по всему туловищу (кроме головы)
+  const sw = Math.max(4, Math.round(w * 0.052));
+  const sh = Math.max(3, Math.round(h * 0.072));
+  let row = 0;
+  for (let y = Math.round(cy - b * 0.8); y <= Math.round(cy + b * 0.68); y += sh) {
+    for (let x = Math.round(tailX) + 2 + (row % 2 ? Math.round(sw / 2) : 0); x < gillX - 3; x += sw) {
+      const top = cy - profAt(x) * 1.02 + 2;
+      const bot = cy + profAt(x) * 0.9 - 2;
+      if (y < top + 1 || y + sh * 0.7 > bot) continue;
+      fishScaleMark(g, x, y, sw, sh, scaleDark, scaleHi);
+    }
+    row++;
+  }
+
+  // 8) ГЛАЗ (с обводкой, белком, зрачком и бликом) и РОТ
+  const eyeX = Math.round(noseX - bodyLen * 0.115);
+  const eyeY = Math.round(cy - b * 0.3);
+  const eyeR = Math.max(2, Math.round(h * 0.07));
+  fishPixelDisc(g, eyeX, eyeY, eyeR + 1, outline);
+  fishPixelDisc(g, eyeX, eyeY, eyeR, "#f4f0de");
+  fishPixelDisc(
+    g, eyeX + Math.max(1, Math.round(eyeR * 0.25)), eyeY,
+    Math.max(1, Math.round(eyeR * 0.55)), "#111820"
+  );
+  g.fillStyle = "#ffffff";
+  g.fillRect(
+    eyeX + Math.max(1, Math.round(eyeR * 0.45)),
+    eyeY - Math.max(1, Math.round(eyeR * 0.4)), 1, 1
+  );
+  const mouthX = Math.round(noseX - bodyLen * 0.055);
+  const mouthY = Math.round(cy + b * 0.12);
+  g.fillStyle = outline;
+  g.fillRect(mouthX, mouthY, Math.max(2, Math.round(bodyLen * 0.05)), 1);
+  g.fillRect(
+    mouthX + Math.max(1, Math.round(bodyLen * 0.03)), mouthY + 1,
+    Math.max(1, Math.round(bodyLen * 0.02)), 1
+  );
+
+  // 9) ГРУДНОЙ ПЛАВНИК на боку (поверх туловища)
+  const pectX = Math.round(noseX - bodyLen * 0.34);
+  const pectY = Math.round(cy + b * 0.1);
+  const pW = bodyLen * 0.18;
+  const pH = b * 0.46;
+  const pectPts = [
+    [pectX, pectY - pH * 0.45],
+    [pectX - pW * 0.55, pectY - pH * 0.2],
+    [pectX - pW, pectY + pH * 0.75],
+    [pectX - pW * 0.45, pectY + pH * 0.95],
+    [pectX + 2, pectY + pH * 0.35]
+  ];
+  fishPixelPoly(g, pectPts, finMid);
+  fishPixelPoly(g, pectPts.map(([px, py]) => [pectX + (px - pectX) * 0.72, pectY + (py - pectY) * 0.7]), finLight);
+  for (let i = 0; i < pectPts.length; i++) {
+    const [x1, y1] = pectPts[i];
+    const [x2, y2] = pectPts[(i + 1) % pectPts.length];
+    fishPixelLine(g, x1, y1, x2, y2, outline);
+  }
+  fishPixelLine(g, pectX, pectY, pectX - pW * 0.85, pectY + pH * 0.6, finDark);
+  fishPixelLine(g, pectX, pectY, pectX - pW * 0.5, pectY + pH * 0.78, finDark);
+
+  // 10) БЛИК ПО ХРЕБТУ (солнечный свет сверху)
+  for (let x = Math.round(tailX + bodyLen * 0.12); x <= Math.round(noseX - bodyLen * 0.1); x += 3) {
+    const prof = profAt(x);
+    if (prof < 2.2) continue;
+    const topY = Math.round(topAt(x));
+    g.fillStyle = scaleHi;
+    g.fillRect(x, topY + 1, 2, 1);
+  }
+
+  return cv;
+}
+
+function getFishSprite(color, w, h) {
+  const key = `${color || "#7fa33a"}_${Math.round(w)}x${Math.round(h)}`;
+  if (!fishSpriteCache[key]) {
+    fishSpriteCache[key] = makeFishSprite(color || "#7fa33a", w, h);
+  }
+  return fishSpriteCache[key];
+}
+
 function drawFishIcon(cx, cy, w, h, color, flip, rot, bob) {
   ctx.save();
   ctx.translate(cx, cy + (bob || 0));
   ctx.rotate(rot || 0);
   ctx.scale(flip < 0 ? -1 : 1, 1);
+  ctx.imageSmoothingEnabled = false;
   if (fishSpriteReady) {
-    ctx.imageSmoothingEnabled = false;
     ctx.drawImage(fishImg, -w / 2, -h / 2, w, h);
   } else {
-    ctx.fillStyle = color || "#7fa33a";
-    ctx.beginPath();
-    ctx.ellipse(-w * 0.06, 0, w * 0.34, h * 0.36, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(-w * 0.36, 0);
-    ctx.lineTo(-w * 0.5, -h * 0.32);
-    ctx.lineTo(-w * 0.5, h * 0.32);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(w * 0.14, -h * 0.08, Math.max(2, h * 0.1), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#10202c";
-    ctx.beginPath();
-    ctx.arc(w * 0.16, -h * 0.08, Math.max(1, h * 0.05), 0, Math.PI * 2);
-    ctx.fill();
+    const iw = Math.round(w), ih = Math.round(h);
+    const spr = getFishSprite(color || "#7fa33a", iw, ih);
+    ctx.drawImage(spr, -iw / 2, -ih / 2);
   }
   ctx.restore();
 }
@@ -3314,7 +3646,7 @@ function drawHangingFish() {
   ctx.restore();
 
   // рыбка висит вертикально, ртом вверх, и покачивается на леске
-  const w = 78, h = 44;
+  const w = 98, h = 54;
   ctx.save();
   ctx.translate(mx, my);
   ctx.rotate(-Math.PI / 2 - rad);
@@ -3323,8 +3655,8 @@ function drawHangingFish() {
     const mouthX = w * 0.44;
     ctx.drawImage(fishImg, -mouthX, -h / 2, w, h);
   } else {
-    // заглушка: сдвигаем так, чтобы рот был в (0,0)
-    ctx.translate(-w * 0.3, 0);
+    // наш спрайт: рот (нос) на x = 0.47w — сдвигаем, чтобы он был в (0,0)
+    ctx.translate(-w * 0.47, 0);
     drawFishIcon(0, 0, w, h, hf.color, 1, 0, 0);
   }
   ctx.restore();
