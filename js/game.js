@@ -812,6 +812,714 @@ function updateReelGame(dt) {
 }
 
 // ---------- ОТРИСОВКА ----------
+// ---------- ДАЛЬНИЙ ПЛАН: ЛЕС, ДЕРЕВНЯ И ЦЕРКОВЬ ----------
+let sceneryCanvas = null;
+let smokeSources = [];
+let villageLights = [];
+let villageReflectionBands = [];
+
+function bgHash(n) {
+  const v = Math.sin(n * 127.1 + 311.7) * 43758.5453;
+  return v - Math.floor(v);
+}
+
+// Дальняя приглушённая ель для лесного пояса
+function drawFarPine(g, x, baseY, h, dark, lit) {
+  for (let k = 0; k < 3; k++) {
+    const ty = baseY - h + h * 0.16 * k;
+    const by = ty + h * 0.46;
+    const hw = h * (0.10 + 0.10 * k);
+    g.fillStyle = dark;
+    g.beginPath();
+    g.moveTo(x, ty);
+    g.lineTo(x + hw, by);
+    g.lineTo(x - hw, by);
+    g.closePath();
+    g.fill();
+    g.fillStyle = lit;
+    g.beginPath();
+    g.moveTo(x, ty);
+    g.lineTo(x + hw, by);
+    g.lineTo(x + hw * 0.15, by);
+    g.closePath();
+    g.fill();
+  }
+  g.fillStyle = "#3c2c1f";
+  g.fillRect(x - 1, baseY - h * 0.12, 2, h * 0.14);
+}
+
+// Ель с объёмными ярусами и подсветкой солнцем справа
+function drawSpruce(g, x, baseY, h) {
+  const trunkH = h * 0.2;
+  const topY = baseY - h;
+  const foliageH = baseY - topY - trunkH;
+  const tg = g.createLinearGradient(x - h * 0.045, 0, x + h * 0.045, 0);
+  tg.addColorStop(0, "#3d2b1c");
+  tg.addColorStop(0.55, "#5d422a");
+  tg.addColorStop(1, "#7a5a38");
+  g.fillStyle = tg;
+  g.beginPath();
+  g.moveTo(x - h * 0.055, baseY);
+  g.lineTo(x - h * 0.032, baseY - trunkH * 1.1);
+  g.lineTo(x + h * 0.032, baseY - trunkH * 1.1);
+  g.lineTo(x + h * 0.055, baseY);
+  g.closePath();
+  g.fill();
+  const tiers = 5;
+  for (let t = tiers - 1; t >= 0; t--) {
+    const f = t / (tiers - 1);
+    const tierTop = topY + foliageH * (0.02 + 0.70 * (1 - f));
+    const tierBottom = tierTop + foliageH * (0.34 + 0.10 * (1 - f));
+    const half = h * (0.06 + 0.22 * (1 - f));
+    const drop = foliageH * 0.055;
+    const dark = t % 2 === 0 ? "#1d4a32" : "#204f36";
+    const mid = t % 2 === 0 ? "#2d6944" : "#31704a";
+    const lit = "#4b8a50";
+    const hi = "#6da65d";
+    g.fillStyle = dark;
+    g.beginPath();
+    g.moveTo(x, tierTop);
+    g.quadraticCurveTo(x + half * 0.55, tierTop + (tierBottom - tierTop) * 0.55, x + half, tierBottom);
+    g.quadraticCurveTo(x + half * 0.45, tierBottom - drop, x, tierBottom + drop * 0.5);
+    g.quadraticCurveTo(x - half * 0.45, tierBottom - drop, x - half, tierBottom);
+    g.quadraticCurveTo(x - half * 0.55, tierTop + (tierBottom - tierTop) * 0.55, x, tierTop);
+    g.closePath();
+    g.fill();
+    g.fillStyle = mid;
+    g.beginPath();
+    g.moveTo(x, tierTop + 1);
+    g.quadraticCurveTo(x - half * 0.15, tierTop + (tierBottom - tierTop) * 0.6, x - half * 0.2, tierBottom - drop * 0.3);
+    g.quadraticCurveTo(x + half * 0.3, tierBottom - drop * 0.45, x + half * 0.35, tierBottom - drop * 0.6);
+    g.quadraticCurveTo(x + half * 0.2, tierTop + (tierBottom - tierTop) * 0.5, x, tierTop + 1);
+    g.closePath();
+    g.fill();
+    g.fillStyle = lit;
+    g.beginPath();
+    g.moveTo(x + 0.5, tierTop + 1);
+    g.quadraticCurveTo(x + half * 0.5, tierTop + (tierBottom - tierTop) * 0.55, x + half, tierBottom);
+    g.quadraticCurveTo(x + half * 0.45, tierBottom - drop, x + half * 0.12, tierBottom - drop * 0.15);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = hi;
+    g.globalAlpha = 0.75;
+    g.lineWidth = Math.max(1, h * 0.012);
+    g.beginPath();
+    g.moveTo(x + half * 0.18, tierTop + (tierBottom - tierTop) * 0.35);
+    g.quadraticCurveTo(x + half * 0.6, tierTop + (tierBottom - tierTop) * 0.7, x + half * 0.92, tierBottom - 1);
+    g.stroke();
+    g.globalAlpha = 1;
+  }
+}
+
+// Дуб: объёмная крона, ствол с корнями; hollow — дупло на стволе
+function drawOak(g, x, baseY, h, seed, hollow) {
+  const trunkH = h * 0.52;
+  const lean = (seed - 0.5) * h * 0.05;
+  const topX = x + lean;
+  const tw = h * 0.095;
+  const tg = g.createLinearGradient(x - tw, 0, x + tw, 0);
+  tg.addColorStop(0, "#3a281a");
+  tg.addColorStop(0.55, "#5c4129");
+  tg.addColorStop(0.85, "#7d5c3a");
+  tg.addColorStop(1, "#927048");
+  g.fillStyle = tg;
+  g.beginPath();
+  g.moveTo(x - tw * 1.1, baseY);
+  g.quadraticCurveTo(x - tw * 0.55, baseY - trunkH * 0.45, topX - tw * 0.55, baseY - trunkH);
+  g.lineTo(topX + tw * 0.55, baseY - trunkH);
+  g.quadraticCurveTo(x + tw * 0.55, baseY - trunkH * 0.45, x + tw * 1.1, baseY);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(x - tw * 1.1, baseY);
+  g.lineTo(x - tw * 1.9, baseY + 1);
+  g.lineTo(x - tw * 0.6, baseY - h * 0.06);
+  g.closePath();
+  g.fill();
+  g.beginPath();
+  g.moveTo(x + tw * 1.1, baseY);
+  g.lineTo(x + tw * 1.9, baseY + 1);
+  g.lineTo(x + tw * 0.6, baseY - h * 0.06);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "#4a3422";
+  g.lineCap = "round";
+  g.lineWidth = Math.max(2, h * 0.045);
+  g.beginPath();
+  g.moveTo(topX - tw * 0.2, baseY - trunkH * 0.78);
+  g.quadraticCurveTo(topX - h * 0.18, baseY - trunkH * 0.95, topX - h * 0.27, baseY - h * 0.8);
+  g.moveTo(topX + tw * 0.25, baseY - trunkH * 0.82);
+  g.quadraticCurveTo(topX + h * 0.16, baseY - trunkH * 0.96, topX + h * 0.25, baseY - h * 0.82);
+  g.stroke();
+  if (hollow) {
+    const hx = x - tw * 0.08, hy = baseY - trunkH * 0.48;
+    g.fillStyle = "#120b06";
+    g.beginPath();
+    g.ellipse(hx, hy, h * 0.048, h * 0.095, -0.08, 0, Math.PI * 2);
+    g.fill();
+    g.strokeStyle = "rgba(170, 132, 86, 0.55)";
+    g.lineWidth = Math.max(1, h * 0.016);
+    g.beginPath();
+    g.arc(hx, hy, h * 0.055, Math.PI * 0.55, Math.PI * 1.65);
+    g.stroke();
+    g.fillStyle = "rgba(0, 0, 0, 0.35)";
+    g.beginPath();
+    g.ellipse(hx + 1, hy + h * 0.01, h * 0.028, h * 0.065, -0.08, 0, Math.PI * 2);
+    g.fill();
+  }
+  const cx = topX, cy = baseY - h * 0.66;
+  const blobs = [
+    { ox: -0.24, oy: 0.05, r: 0.22 },
+    { ox: 0.24, oy: 0.06, r: 0.21 },
+    { ox: 0, oy: -0.11, r: 0.24 },
+    { ox: -0.12, oy: -0.04, r: 0.22 },
+    { ox: 0.13, oy: -0.02, r: 0.23 },
+    { ox: -0.3, oy: -0.05, r: 0.17 },
+    { ox: 0.3, oy: -0.03, r: 0.17 }
+  ];
+  for (const b of blobs) {
+    g.fillStyle = "#254f33";
+    g.beginPath();
+    g.ellipse(cx + b.ox * h, cy + b.oy * h + h * 0.02, b.r * h, b.r * h * 0.84, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (const b of blobs) {
+    g.fillStyle = "#3b7245";
+    g.beginPath();
+    g.ellipse(cx + b.ox * h - b.r * h * 0.05, cy + b.oy * h - h * 0.02, b.r * h * 0.86, b.r * h * 0.72, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = "#5f9a55";
+  for (const b of blobs) {
+    const rr = b.r * h * 0.58;
+    g.beginPath();
+    g.ellipse(cx + b.ox * h + b.r * h * 0.26, cy + b.oy * h - b.r * h * 0.2, rr, rr * 0.8, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = "#8dbf6b";
+  const hiSpots = [
+    [cx + 0.17 * h, cy - 0.12 * h, 0.12],
+    [cx - 0.08 * h, cy - 0.15 * h, 0.09],
+    [cx + 0.3 * h, cy - 0.04 * h, 0.075]
+  ];
+  for (const [hx, hy, hr] of hiSpots) {
+    g.beginPath();
+    g.ellipse(hx, hy, hr * h, hr * h * 0.72, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+// Берёза: белый ствол с чёрточками и воздушная крона
+function drawBirch(g, x, baseY, h, seed) {
+  const lean = (seed - 0.5) * h * 0.12;
+  const topX = x + lean;
+  g.strokeStyle = "#c9c3b2";
+  g.lineWidth = Math.max(2, h * 0.038);
+  g.lineCap = "round";
+  g.beginPath();
+  g.moveTo(x, baseY);
+  g.quadraticCurveTo(x + lean * 0.4, baseY - h * 0.4, topX, baseY - h * 0.68);
+  g.stroke();
+  g.strokeStyle = "rgba(255, 252, 240, 0.45)";
+  g.lineWidth = Math.max(1, h * 0.012);
+  g.beginPath();
+  g.moveTo(x + h * 0.01, baseY);
+  g.quadraticCurveTo(x + lean * 0.4 + h * 0.01, baseY - h * 0.4, topX + h * 0.01, baseY - h * 0.66);
+  g.stroke();
+  g.fillStyle = "rgba(52, 48, 42, 0.55)";
+  for (let i = 0; i < 6; i++) {
+    const tt = 0.16 + i * 0.1;
+    const bx = x + lean * tt * tt * 1.15 + Math.sin(i * 2.1 + seed * 9) * h * 0.012;
+    const by = baseY - h * 0.68 * tt;
+    g.fillRect(bx - h * 0.02, by, h * (0.022 + 0.018 * bgHash(i + seed * 13)), Math.max(1, h * 0.013));
+  }
+  const cx = topX, cy = baseY - h * 0.74;
+  const blobs = [
+    { ox: 0, oy: 0.05, r: 0.18 },
+    { ox: -0.14, oy: 0.02, r: 0.15 },
+    { ox: 0.15, oy: 0, r: 0.16 },
+    { ox: -0.05, oy: -0.1, r: 0.16 },
+    { ox: 0.1, oy: -0.12, r: 0.14 },
+    { ox: -0.19, oy: -0.07, r: 0.12 }
+  ];
+  for (const b of blobs) {
+    g.fillStyle = "#3b6e40";
+    g.beginPath();
+    g.ellipse(cx + b.ox * h, cy + b.oy * h, b.r * h, b.r * h * 0.8, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  for (const b of blobs) {
+    g.fillStyle = "#5f9b4f";
+    g.beginPath();
+    g.ellipse(cx + b.ox * h + b.r * h * 0.08, cy + b.oy * h - b.r * h * 0.12, b.r * h * 0.82, b.r * h * 0.62, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.fillStyle = "#a7cf6f";
+  for (let i = 0; i < 6; i++) {
+    const hx = cx + (bgHash(i + seed * 17) - 0.35) * h * 0.32;
+    const hy = cy - (0.02 + bgHash(i + 5 + seed * 11) * 0.1) * h;
+    g.beginPath();
+    g.ellipse(hx, hy, h * 0.055, h * 0.035, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+}
+
+// Дом в псевдо-3D: фасад, боковая стена, двускатная крыша, труба, окна
+function drawHouse(g, hs) {
+  const x = hs.x, baseY = hs.y, w = hs.w, h = hs.h;
+  const dx = Math.round(w * 0.36), dy = Math.round(w * 0.18);
+  const wallTop = baseY - h;
+  const apexX = x + w / 2;
+  const apexY = wallTop - h * 0.58;
+  // правая боковая стена (освещена солнцем)
+  g.fillStyle = hs.wall;
+  g.beginPath();
+  g.moveTo(x + w, wallTop);
+  g.lineTo(x + w + dx, wallTop - dy);
+  g.lineTo(x + w + dx, baseY - dy);
+  g.lineTo(x + w, baseY);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "rgba(255, 238, 200, 0.22)";
+  g.fill();
+  // передняя стена
+  const wg = g.createLinearGradient(x, 0, x + w, 0);
+  wg.addColorStop(0, "rgba(35, 22, 12, 0.28)");
+  wg.addColorStop(1, "rgba(255, 240, 205, 0.06)");
+  g.fillStyle = hs.wall;
+  g.fillRect(x, wallTop, w, h);
+  g.fillStyle = wg;
+  g.fillRect(x, wallTop, w, h);
+  // фронтон
+  g.fillStyle = hs.wall;
+  g.beginPath();
+  g.moveTo(x, wallTop);
+  g.lineTo(apexX, apexY);
+  g.lineTo(x + w, wallTop);
+  g.closePath();
+  g.fill();
+  g.fillStyle = wg;
+  g.fill();
+  // скаты крыши
+  const ex = 4;
+  const bax = apexX + dx, bay = apexY - dy;
+  g.fillStyle = hs.roof;
+  g.beginPath();
+  g.moveTo(apexX, apexY);
+  g.lineTo(x + w + ex, wallTop + 1);
+  g.lineTo(x + w + ex + dx, wallTop + 1 - dy);
+  g.lineTo(bax, bay);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "rgba(255, 236, 190, 0.20)";
+  g.fill();
+  g.fillStyle = hs.roof;
+  g.beginPath();
+  g.moveTo(apexX, apexY);
+  g.lineTo(x - ex, wallTop + 1);
+  g.lineTo(x - ex + dx, wallTop + 1 - dy);
+  g.lineTo(bax, bay);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "rgba(15, 10, 8, 0.28)";
+  g.fill();
+  g.strokeStyle = "rgba(255, 235, 195, 0.35)";
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(apexX, apexY);
+  g.lineTo(bax, bay);
+  g.stroke();
+  g.strokeStyle = "rgba(30, 20, 12, 0.45)";
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(x, wallTop);
+  g.lineTo(apexX, apexY);
+  g.lineTo(x + w, wallTop);
+  g.stroke();
+  // труба на правом скате
+  const frx = x + w + ex, fly = wallTop + 1;
+  const chx = apexX + (frx - apexX) * 0.52 + dx * 0.35;
+  const chy = apexY + (fly - apexY) * 0.5 - dy * 0.35;
+  g.fillStyle = "#6b5a4c";
+  g.fillRect(chx - 2, chy - 8, 5, 10);
+  g.fillStyle = "rgba(0,0,0,0.25)";
+  g.fillRect(chx + 1.5, chy - 8, 2, 10);
+  g.fillStyle = "#4a3d33";
+  g.fillRect(chx - 3, chy - 10, 7, 2.5);
+  // окна
+  const winCount = w >= 30 ? 2 : 1;
+  for (let i = 0; i < winCount; i++) {
+    const ww = Math.max(4, w * 0.16), wh = Math.max(5, h * 0.28);
+    const wx = x + w * (winCount === 1 ? 0.55 : (0.28 + i * 0.4)) - ww / 2;
+    const wy = wallTop + h * 0.26;
+    const isLit = i < hs.lit;
+    if (isLit) {
+      g.fillStyle = "rgba(255, 214, 120, 0.22)";
+      g.beginPath();
+      g.arc(wx + ww / 2, wy + wh / 2, Math.max(6, ww * 1.6), 0, Math.PI * 2);
+      g.fill();
+    }
+    g.fillStyle = isLit ? "#ffd57a" : "#3a2f27";
+    g.fillRect(wx, wy, ww, wh);
+    g.fillStyle = isLit ? "#fff0b8" : "rgba(255,255,255,0.12)";
+    g.fillRect(wx + 1, wy + 1, ww * 0.45, wh * 0.45);
+    g.strokeStyle = "#2d2118";
+    g.lineWidth = 1;
+    g.strokeRect(Math.round(wx) + 0.5, Math.round(wy) + 0.5, Math.round(ww), Math.round(wh));
+    if (isLit) villageLights.push({ x: wx + ww / 2, y: wy + wh / 2 });
+  }
+  // дверь
+  g.fillStyle = "#3b2a1c";
+  g.fillRect(x + w * 0.44, baseY - h * 0.42, 5, h * 0.42);
+  return { x: chx + 0.5, y: chy - 10 };
+}
+
+// Церковь: основной объём, золотой купол, шатровая колокольня
+function drawChurch(g, cx, baseY) {
+  g.save();
+  g.translate(cx, baseY);
+  const hw = 24, bh = 24, dx = 11, dy = 5;
+  g.fillStyle = "#e9dcc0";
+  g.beginPath();
+  g.moveTo(hw, -bh);
+  g.lineTo(hw + dx, -bh - dy);
+  g.lineTo(hw + dx, -dy);
+  g.lineTo(hw, 0);
+  g.closePath();
+  g.fill();
+  const wallGrad = g.createLinearGradient(-hw, 0, hw, 0);
+  wallGrad.addColorStop(0, "#c9bda1");
+  wallGrad.addColorStop(0.65, "#e3d6b8");
+  wallGrad.addColorStop(1, "#f0e4c6");
+  g.fillStyle = wallGrad;
+  g.fillRect(-hw, -bh, hw * 2, bh);
+  g.fillStyle = "rgba(150, 130, 96, 0.45)";
+  g.fillRect(-hw, -bh + 5, hw * 2, 1.5);
+  g.fillRect(-hw, -6, hw * 2, 1.5);
+  const roofGrad = g.createLinearGradient(0, -bh - 15, 0, -bh);
+  roofGrad.addColorStop(0, "#4d7a55");
+  roofGrad.addColorStop(1, "#2c5038");
+  g.fillStyle = roofGrad;
+  g.beginPath();
+  g.moveTo(-hw - 4, -bh);
+  g.lineTo(-hw + 6, -bh - 13);
+  g.lineTo(hw - 2, -bh - 13);
+  g.lineTo(hw + 4, -bh);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "rgba(230, 245, 210, 0.25)";
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(-hw, -bh - 1);
+  g.lineTo(-hw + 6, -bh - 12);
+  g.stroke();
+  for (const wx of [-13, 0, 13]) {
+    const wy = -bh + 10;
+    g.fillStyle = "rgba(255, 215, 120, 0.18)";
+    g.beginPath();
+    g.arc(wx, wy + 5, 8, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "#ffd680";
+    g.beginPath();
+    g.moveTo(wx - 2.4, wy + 10);
+    g.lineTo(wx - 2.4, wy + 3);
+    g.quadraticCurveTo(wx, wy - 1.5, wx + 2.4, wy + 3);
+    g.lineTo(wx + 2.4, wy + 10);
+    g.closePath();
+    g.fill();
+    g.strokeStyle = "#5a4630";
+    g.lineWidth = 1;
+    g.stroke();
+    villageLights.push({ x: cx + wx, y: baseY + wy + 5 });
+  }
+  g.fillStyle = "#4a3422";
+  g.beginPath();
+  g.moveTo(-4.5, 0);
+  g.lineTo(-4.5, -10);
+  g.quadraticCurveTo(0, -15, 4.5, -10);
+  g.lineTo(4.5, 0);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "rgba(240, 210, 150, 0.35)";
+  g.fillRect(-1.5, -11, 3, 1.5);
+  // барабан под куполом
+  const drumY = -bh - 13;
+  const dg = g.createLinearGradient(-9, 0, 9, 0);
+  dg.addColorStop(0, "#a99c82");
+  dg.addColorStop(0.6, "#ded2b5");
+  dg.addColorStop(1, "#f2e8cf");
+  g.fillStyle = dg;
+  g.fillRect(-9, drumY - 11, 18, 11);
+  g.fillStyle = "rgba(90, 74, 52, 0.35)";
+  g.fillRect(-9, drumY - 11, 18, 1.5);
+  for (const wx of [-4.5, 4.5]) {
+    g.fillStyle = "#4c5f6e";
+    g.fillRect(wx - 1.5, drumY - 8, 3, 5);
+  }
+  // золотой луковичный купол
+  const bulbBase = drumY - 11;
+  const gold = g.createLinearGradient(-16, 0, 16, 0);
+  gold.addColorStop(0, "#9c6b1c");
+  gold.addColorStop(0.35, "#d9a63c");
+  gold.addColorStop(0.62, "#ffdf7e");
+  gold.addColorStop(1, "#b47e22");
+  g.fillStyle = gold;
+  g.beginPath();
+  g.moveTo(-7, bulbBase);
+  g.bezierCurveTo(-15, bulbBase - 5, -17, bulbBase - 12, -8, bulbBase - 18);
+  g.bezierCurveTo(-4, bulbBase - 21, -2, bulbBase - 24, 0, bulbBase - 30);
+  g.bezierCurveTo(2, bulbBase - 24, 4, bulbBase - 21, 8, bulbBase - 18);
+  g.bezierCurveTo(17, bulbBase - 12, 15, bulbBase - 5, 7, bulbBase);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "rgba(110, 70, 15, 0.5)";
+  g.lineWidth = 1;
+  g.stroke();
+  g.fillStyle = "rgba(255, 250, 220, 0.45)";
+  g.beginPath();
+  g.ellipse(-4, bulbBase - 12, 2.8, 6, 0.25, 0, Math.PI * 2);
+  g.fill();
+  // крест
+  const crossBase = bulbBase - 30;
+  g.strokeStyle = "#d9b24a";
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(0, crossBase);
+  g.lineTo(0, crossBase - 13);
+  g.moveTo(-4.5, crossBase - 8);
+  g.lineTo(4.5, crossBase - 8);
+  g.moveTo(-3, crossBase - 5);
+  g.lineTo(3, crossBase - 6.5);
+  g.stroke();
+  // колокольня слева
+  const tw = 13, th = 43, tx = -hw - tw + 4;
+  const towerGrad = g.createLinearGradient(tx, 0, tx + tw, 0);
+  towerGrad.addColorStop(0, "#bfb296");
+  towerGrad.addColorStop(0.6, "#e2d6b9");
+  towerGrad.addColorStop(1, "#f4ead2");
+  g.fillStyle = towerGrad;
+  g.fillRect(tx, -th, tw, th);
+  g.fillStyle = "rgba(255, 240, 205, 0.25)";
+  g.beginPath();
+  g.moveTo(tx + tw, -th);
+  g.lineTo(tx + tw + dx * 0.6, -th - dy * 0.6);
+  g.lineTo(tx + tw + dx * 0.6, 0);
+  g.lineTo(tx + tw, 0);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "#3d4f5c";
+  g.beginPath();
+  g.moveTo(tx + 3, -th + 9);
+  g.lineTo(tx + 3, -th + 19);
+  g.quadraticCurveTo(tx + tw / 2, -th + 11, tx + tw - 3, -th + 19);
+  g.lineTo(tx + tw - 3, -th + 9);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "#d9b24a";
+  g.beginPath();
+  g.ellipse(tx + tw / 2, -th + 20, 2.2, 3.2, 0, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "#3c6647";
+  g.beginPath();
+  g.moveTo(tx - 3, -th);
+  g.lineTo(tx + tw / 2, -th - 23);
+  g.lineTo(tx + tw + 3, -th);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "rgba(150, 200, 150, 0.24)";
+  g.beginPath();
+  g.moveTo(tx + tw / 2, -th - 23);
+  g.lineTo(tx + tw + 3, -th);
+  g.lineTo(tx + tw / 2, -th);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "#c79a33";
+  g.beginPath();
+  g.ellipse(tx + tw / 2, -th - 25, 3.4, 4.4, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = "#c79a33";
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(tx + tw / 2, -th - 29);
+  g.lineTo(tx + tw / 2, -th - 36);
+  g.moveTo(tx + tw / 2 - 2.6, -th - 32.5);
+  g.lineTo(tx + tw / 2 + 2.6, -th - 32.5);
+  g.stroke();
+  g.restore();
+  villageReflectionBands.push({ x: cx - hw - 4, w: hw * 2 + dx + 16 });
+}
+
+// Статичный дальний план (кэшируется в offscreen-canvas)
+function drawSceneryStatic(g) {
+  const wy = C.scene.waterY;
+  smokeSources = [];
+  villageLights = [];
+  villageReflectionBands = [];
+
+  // дальний хребет в голубоватой дымке
+  g.fillStyle = "rgba(118, 148, 144, 0.55)";
+  g.beginPath();
+  g.moveTo(0, wy);
+  g.lineTo(0, wy - 34);
+  g.quadraticCurveTo(160, wy - 62, 330, wy - 38);
+  g.quadraticCurveTo(500, wy - 18, 640, wy - 50);
+  g.quadraticCurveTo(800, wy - 82, 980, wy - 52);
+  g.quadraticCurveTo(1130, wy - 28, 1280, wy - 46);
+  g.lineTo(W, wy);
+  g.closePath();
+  g.fill();
+
+  // основной берег с плавными холмами
+  const hillGrad = g.createLinearGradient(0, wy - 70, W, wy);
+  hillGrad.addColorStop(0, "#5d8160");
+  hillGrad.addColorStop(0.55, "#6b8f63");
+  hillGrad.addColorStop(1, "#7fa268");
+  g.fillStyle = hillGrad;
+  g.beginPath();
+  g.moveTo(0, wy);
+  g.lineTo(0, wy - 38);
+  g.quadraticCurveTo(200, wy - 76, 400, wy - 30);
+  g.quadraticCurveTo(550, wy - 2, 700, wy - 40);
+  g.quadraticCurveTo(920, wy - 72, 1280, wy - 26);
+  g.lineTo(W, wy);
+  g.closePath();
+  g.fill();
+  g.fillStyle = "rgba(196, 214, 140, 0.18)";
+  g.beginPath();
+  g.ellipse(1010, wy - 28, 220, 26, -0.05, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = "rgba(60, 78, 50, 0.55)";
+  g.fillRect(0, wy - 7, W, 7);
+
+  // дальний лесной пояс
+  for (let i = 0; i < 62; i++) {
+    const x = 8 + i * (W - 16) / 61 + (bgHash(i + 3) - 0.5) * 10;
+    const h = 11 + bgHash(i * 3.7 + 1) * 16;
+    const baseY = wy - 4 - bgHash(i + 9) * 3;
+    if (bgHash(i * 5.1) > 0.34) {
+      drawFarPine(g, x, baseY, h, "#3b5c4c", "#52785d");
+    } else {
+      g.fillStyle = "#466852";
+      g.beginPath();
+      g.ellipse(x, baseY - h * 0.55, h * 0.34, h * 0.42, 0, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#5c8463";
+      g.beginPath();
+      g.ellipse(x + h * 0.08, baseY - h * 0.6, h * 0.22, h * 0.28, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  // деревья за деревней
+  const backTrees = [
+    { x: 548, base: 554, h: 46, k: "oak", s: 0.3 },
+    { x: 578, base: 550, h: 54, k: "spruce" },
+    { x: 614, base: 552, h: 38, k: "birch", s: 0.6 },
+    { x: 652, base: 549, h: 50, k: "spruce" },
+    { x: 700, base: 551, h: 40, k: "oak", s: 0.7 },
+    { x: 782, base: 550, h: 48, k: "spruce" },
+    { x: 806, base: 552, h: 35, k: "birch", s: 0.2 },
+    { x: 920, base: 551, h: 42, k: "oak", s: 0.45 },
+    { x: 962, base: 549, h: 48, k: "spruce" },
+    { x: 1012, base: 552, h: 40, k: "birch", s: 0.75 }
+  ];
+  for (const t of backTrees) {
+    if (t.k === "spruce") drawSpruce(g, t.x, t.base, t.h);
+    else if (t.k === "oak") drawOak(g, t.x, t.base, t.h, t.s, false);
+    else drawBirch(g, t.x, t.base, t.h, t.s);
+  }
+
+  // деревня: дома с трубами и окнами
+  const houses = [
+    { x: 594, y: 555, w: 31, h: 20, wall: "#c7a078", roof: "#8a4b36", lit: 2, smoke: true },
+    { x: 633, y: 557, w: 25, h: 17, wall: "#b78e69", roof: "#6b4d3a", lit: 0 },
+    { x: 664, y: 553, w: 34, h: 22, wall: "#d2b18a", roof: "#7c3e30", lit: 2, smoke: true },
+    { x: 708, y: 556, w: 27, h: 18, wall: "#bf9a72", roof: "#5c4132", lit: 1 },
+    { x: 741, y: 553, w: 36, h: 23, wall: "#c9a37a", roof: "#8a4b36", lit: 2, smoke: true },
+    { x: 906, y: 556, w: 27, h: 18, wall: "#b7906a", roof: "#6b4d3a", lit: 1 },
+    { x: 940, y: 554, w: 32, h: 21, wall: "#cdb089", roof: "#7c3e30", lit: 2, smoke: true },
+    { x: 980, y: 557, w: 25, h: 17, wall: "#b58b66", roof: "#5c4132", lit: 0 }
+  ];
+  for (const hs of houses) {
+    const smoke = drawHouse(g, hs);
+    if (hs.smoke && smoke) {
+      smokeSources.push({ x: smoke.x, y: smoke.y, s: hs.w / 30, seed: bgHash(hs.x) });
+    }
+    villageReflectionBands.push({ x: hs.x - 2, w: hs.w + hs.w * 0.36 + 4 });
+  }
+  drawChurch(g, 858, 553);
+
+  // передний лес слева: большая ель, дуб с дуплом, берёзы
+  drawSpruce(g, 62, 557, 74);
+  drawSpruce(g, 104, 556, 96);
+  drawOak(g, 144, 557, 64, 0.62, false);
+  drawBirch(g, 188, 557, 72, 0.4);
+  drawSpruce(g, 228, 557, 88);
+  drawSpruce(g, 268, 556, 64);
+  drawOak(g, 310, 557, 72, 0.27, false);
+  drawSpruce(g, 348, 556, 92);
+  drawBirch(g, 390, 557, 66, 0.8);
+  drawSpruce(g, 432, 557, 80);
+  drawOak(g, 470, 556, 58, 0.55, false);
+  drawOak(g, 516, 556, 84, 0.38, true);
+
+  // передний лес справа
+  drawSpruce(g, 1058, 557, 70);
+  drawOak(g, 1102, 557, 66, 0.72, false);
+  drawSpruce(g, 1146, 556, 90);
+  drawBirch(g, 1190, 557, 68, 0.5);
+  drawSpruce(g, 1234, 556, 78);
+  drawOak(g, 1260, 556, 54, 0.35, false);
+}
+
+function buildScenery() {
+  const cv = document.createElement("canvas");
+  cv.width = W;
+  cv.height = C.scene.waterY + 8;
+  const g = cv.getContext("2d");
+  g.imageSmoothingEnabled = false;
+  drawSceneryStatic(g);
+  sceneryCanvas = cv;
+}
+
+// Анимированный дым из труб домов деревни
+function drawVillageSmoke(g) {
+  for (const s of smokeSources) {
+    for (let k = 0; k < 5; k++) {
+      const tt = ((game.time * 0.22 + k / 5 + s.seed) % 1 + 1) % 1;
+      const yy = s.y - tt * (38 + 20 * s.s);
+      const drift = tt * tt * (20 * s.s) + Math.sin(game.time * 1.4 + k * 1.9 + s.seed * 12) * (2 + tt * 6) * s.s;
+      const r = (2.5 + tt * 7.5) * s.s;
+      const a = Math.sin(Math.PI * Math.min(1, tt * 1.08)) * 0.42;
+      if (a <= 0.01) continue;
+      g.fillStyle = `rgba(226, 230, 234, ${a.toFixed(3)})`;
+      g.beginPath();
+      g.ellipse(s.x + drift, yy, r, r * 0.82, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+}
+
+// Отражения деревни и тёплых окон в воде
+function drawVillageReflections(g, wy) {
+  for (const rb of villageReflectionBands) {
+    const grad = g.createLinearGradient(0, wy, 0, wy + 34);
+    grad.addColorStop(0, "rgba(28, 34, 30, 0.30)");
+    grad.addColorStop(1, "rgba(28, 34, 30, 0)");
+    g.fillStyle = grad;
+    g.fillRect(rb.x, wy, rb.w, 34);
+  }
+  for (const l of villageLights) {
+    for (let k = 0; k < 4; k++) {
+      const yy = wy + 10 + k * 9;
+      const wob = Math.sin(game.time * 2.2 + l.x * 0.03 + k * 1.4) * (2 + k * 1.2);
+      const a = (0.20 - k * 0.04) * (0.5 + 0.5 * Math.sin(game.time * 1.9 + l.x * 0.07 + k));
+      g.fillStyle = `rgba(255, 218, 135, ${Math.max(0, a).toFixed(3)})`;
+      g.fillRect(l.x - 1.5 + wob, yy, 3.2, 2 + k * 0.6);
+    }
+  }
+}
+
 function drawBackground() {
   // небо
   const sky = ctx.createLinearGradient(0, 0, 0, C.scene.waterY);
@@ -832,17 +1540,10 @@ function drawBackground() {
   drawCloud(180 + cloudShift - 150, 90, 1);
   drawCloud(720 + cloudShift * 0.6 - 150, 140, 0.75);
 
-  // дальний берег
-  ctx.fillStyle = "rgba(70, 110, 80, 0.55)";
-  ctx.beginPath();
-  ctx.moveTo(0, C.scene.waterY);
-  ctx.lineTo(0, C.scene.waterY - 42);
-  ctx.quadraticCurveTo(220, C.scene.waterY - 78, 430, C.scene.waterY - 30);
-  ctx.quadraticCurveTo(560, C.scene.waterY - 8, 700, C.scene.waterY - 40);
-  ctx.quadraticCurveTo(920, C.scene.waterY - 84, 1280, C.scene.waterY - 28);
-  ctx.lineTo(W, C.scene.waterY);
-  ctx.closePath();
-  ctx.fill();
+  // дальний берег, лес и деревня (статичная часть кэшируется)
+  if (!sceneryCanvas) buildScenery();
+  ctx.drawImage(sceneryCanvas, 0, 0);
+  drawVillageSmoke(ctx);
 
   // ---------- ВОДА ----------
   const wy = C.scene.waterY;
@@ -872,6 +1573,9 @@ function drawBackground() {
   }
   ctx.closePath();
   ctx.fill();
+
+  // отражения деревни, окна и огни на воде
+  drawVillageReflections(ctx, wy);
 
   // слои волн: дальние — мелкие, ближние — крупнее
   const bands = [
