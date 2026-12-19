@@ -277,14 +277,18 @@ function addRipple(x, y, maxR, life) {
 
 // ---------- ДЕЙСТВИЯ ИГРОКА ----------
 function cast() {
-  const targetX = rand(C.scene.bobberMinX, C.scene.bobberMaxX);
-  // Поплавок ещё не запущен: сначала идёт замах, лески нет
+  // Поплавок ещё не запущен: сначала идёт замах, лески нет.
+  // Точка падения, скорости и время полёта считаются в момент броска (баллистика).
   game.bobber = {
     x: 0,
     y: 0,
     startX: 0,
     startY: 0,
-    targetX,
+    vx: 0,
+    vy: 0,
+    gravity: 0,
+    flightTime: 0,
+    targetX: 0,
     targetY: C.scene.bobberY,
     launched: false,
     launchTime: 0
@@ -362,19 +366,36 @@ function update(dt) {
       // замах: ждём, пока рыбак взмахнёт удочкой
       if (game.stateTime >= windupEndTime()) {
         const tip = rodTip(); // в этот момент уже активен кадр «заброс»
+        const g = C.fishing.gravity;
+        const landY = C.scene.bobberY;
+        const up = rand(C.fishing.castUpMin, C.fishing.castUpMax); // скорость вверх, px/с
+        const dy = landY - tip.y;
+        // Время полёта до воды из уравнения y = y0 + vy*t + g*t^2/2
+        const flight = (up + Math.sqrt(up * up + 2 * g * dy)) / g;
+        // Куда целимся (в пределах воды) и какая нужна горизонтальная скорость,
+        // чтобы попасть туда по параболе
+        const targetX = rand(C.scene.bobberMinX, C.scene.bobberMaxX);
         b.startX = tip.x;
         b.startY = tip.y;
+        b.vx = (targetX - tip.x) / flight;
+        b.vy = -up;
+        b.gravity = g;
+        b.flightTime = flight;
+        b.targetX = targetX;
+        b.targetY = landY;
         b.x = tip.x;
         b.y = tip.y;
         b.launched = true;
         b.launchTime = game.stateTime;
       }
     } else {
-      const t = Math.min(1, (game.stateTime - b.launchTime) / C.fishing.castTime);
-      const arc = Math.sin(t * Math.PI) * 170;
-      b.x = b.startX + (b.targetX - b.startX) * t;
-      b.y = b.startY + (b.targetY - b.startY) * t - arc;
-      if (t >= 1) {
+      // Реалистичный полёт по параболе: постоянная горизонтальная скорость,
+      // вертикальная под гравитацией; место падения — пересечение с уровнем воды
+      const ft = game.stateTime - b.launchTime;
+      const t = Math.min(ft, b.flightTime);
+      b.x = b.startX + b.vx * t;
+      b.y = b.startY + b.vy * t + 0.5 * b.gravity * t * t;
+      if (ft >= b.flightTime) {
         b.x = b.targetX;
         b.y = b.targetY;
         game.waitFor = rand(C.fishing.minWait, C.fishing.maxWait);
