@@ -334,10 +334,11 @@ function startReel() {
     progress: f.progressStart,
     zoneX: 0,
     zoneVel: 0,     // скорость белой зоны по дорожке, px/с
+    calmLeft: 2.0,  // стартовые 2 секунды: рыбка стоит, прогресс и сход заморожены
     fishX: rand(0.35, 0.65),
-    fishVX: rand(f.fishSpeedMin, f.fishSpeedMax) * (Math.random() < 0.5 ? -1 : 1),
+    fishVX: 0,
     fishFace: 1,
-    turnIn: rand(0.35, 0.8),
+    turnIn: 0,
     inside: false,
     effort: 0,
     pull: 0,
@@ -674,7 +675,7 @@ const FISHZONE = {
   panelW: 640,
   panelH: 160,
   bottomMargin: 14,
-  zoneW: 84,
+  zoneW: 104,
   zoneH: 46,
   fishW: 56,
   fishH: 32
@@ -705,53 +706,63 @@ function updateReelGame(dt) {
   const field = fishField();
 
   if (dt > 0) {
-    // белая зона с инерцией: нажал — плавно разгоняется вправо,
-    // отпустил — не встаёт колом, а скользит с тормозным путём и едет влево
-    const rightSpeed = 430, leftSpeed = 360; // px/с по дорожке
+    // белая зона с инерцией: нажал — плавно и небыстро разгоняется вправо,
+    // отпустил — скользит с тормозным путём и едет влево
+    const rightSpeed = 300, leftSpeed = 240; // px/с по дорожке
     if (game.zoneHold) {
-      r.zoneVel = Math.min(rightSpeed, r.zoneVel + 2600 * dt); // разгон с инерцией
+      r.zoneVel = Math.min(rightSpeed, r.zoneVel + 1150 * dt); // плавный разгон
     } else {
-      r.zoneVel = Math.max(-leftSpeed, r.zoneVel - 900 * dt);  // плавное торможение и скольжение влево
+      r.zoneVel = Math.max(-leftSpeed, r.zoneVel - 760 * dt);  // торможение и скольжение влево
     }
     r.zoneX += (r.zoneVel / field.zoneRange) * dt;
     if (r.zoneX <= 0) { r.zoneX = 0; if (r.zoneVel < 0) r.zoneVel = 0; }
     if (r.zoneX >= 1) { r.zoneX = 1; if (r.zoneVel > 0) r.zoneVel = 0; }
 
-    // рыбка случайно плавает влево и вправо
-    r.turnIn -= dt;
-    if (r.turnIn <= 0) {
-      r.turnIn = rand(0.22, 0.7);
-      const dir = Math.random() < 0.5 ? -1 : 1;
-      const pause = Math.random() < 0.18;
-      r.fishVX = pause ? 0 : dir * rand(f.fishSpeedMin, f.fishSpeedMax);
-    }
-    r.fishX += (r.fishVX / field.fishRange) * dt;
-    if (r.fishX <= 0) {
-      r.fishX = 0;
-      r.fishVX = Math.abs(r.fishVX) || rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
-      r.turnIn = Math.max(r.turnIn, 0.15);
-    }
-    if (r.fishX >= 1) {
-      r.fishX = 1;
-      r.fishVX = -Math.abs(r.fishVX) || -rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
-      r.turnIn = Math.max(r.turnIn, 0.15);
-    }
-    if (Math.abs(r.fishVX) > 1) r.fishFace = r.fishVX > 0 ? 1 : -1;
-
-    // прогресс: рыбка в белой зоне — растёт, вне её — падает
+    // позиция центра зоны и рыбки для проверки «в зоне ли»
     const zoneC = field.laneX + FISHZONE.zoneW / 2 + r.zoneX * field.zoneRange;
     const fishC = field.laneX + FISHZONE.fishW / 2 + r.fishX * field.fishRange;
     r.inside = Math.abs(fishC - zoneC) <= FISHZONE.zoneW / 2 - 4;
-    if (r.inside) r.progress += f.catchRate * dt;
-    else r.progress -= f.loseRate * dt;
-    r.progress = Math.max(0, Math.min(1, r.progress));
 
-    if (r.progress <= 0) { finishReel(false, "escape"); return; }
-    if (r.progress >= 1) { finishReel(true); return; }
+    const calm = r.calmLeft > 0;
+    if (calm) {
+      // стартовые 2 секунды: рыбка стоит на месте, прогресс не меняется, схода нет
+      r.calmLeft = Math.max(0, r.calmLeft - dt);
+      r.fishVX = 0;
+      r.turnIn = 0;
+    } else {
+      // рыбка случайно плавает влево и вправо
+      r.turnIn -= dt;
+      if (r.turnIn <= 0) {
+        r.turnIn = rand(0.22, 0.7);
+        const dir = Math.random() < 0.5 ? -1 : 1;
+        const pause = Math.random() < 0.18;
+        r.fishVX = pause ? 0 : dir * rand(f.fishSpeedMin, f.fishSpeedMax);
+      }
+      r.fishX += (r.fishVX / field.fishRange) * dt;
+      if (r.fishX <= 0) {
+        r.fishX = 0;
+        r.fishVX = Math.abs(r.fishVX) || rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
+        r.turnIn = Math.max(r.turnIn, 0.15);
+      }
+      if (r.fishX >= 1) {
+        r.fishX = 1;
+        r.fishVX = -Math.abs(r.fishVX) || -rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
+        r.turnIn = Math.max(r.turnIn, 0.15);
+      }
+      if (Math.abs(r.fishVX) > 1) r.fishFace = r.fishVX > 0 ? 1 : -1;
+
+      // прогресс: рыбка в белой зоне — растёт, вне её — падает
+      if (r.inside) r.progress += f.catchRate * dt;
+      else r.progress -= f.loseRate * dt;
+      r.progress = Math.max(0, Math.min(1, r.progress));
+
+      if (r.progress <= 0) { finishReel(false, "escape"); return; }
+      if (r.progress >= 1) { finishReel(true); return; }
+    }
 
     const smooth = (cur, target, rate) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
-    r.effort = smooth(r.effort, r.inside ? 1 : 0.15, 8);
-    r.pull = smooth(r.pull, r.inside ? 0 : 0.85, 6);
+    r.effort = smooth(r.effort, (calm || !r.inside) ? 0 : 1, 8);
+    r.pull = smooth(r.pull, (calm || r.inside) ? 0 : 0.85, 6);
 
     // рыбка в зоне — тянет удочку на себя; вышла из зоны — тянет рыбака к воде
     const prevOffset = r.offsetX;
@@ -1516,8 +1527,13 @@ function drawFishMinigame() {
 
   ctx.textAlign = "right";
   ctx.font = "bold 16px Segoe UI, Arial";
-  ctx.fillStyle = r.inside ? "#b8f28b" : "#ffd08a";
-  ctx.fillText(r.inside ? "В ЗОНЕ" : "ВНЕ ЗОНЫ", bx + bw, y + 29);
+  if (r.calmLeft > 0) {
+    ctx.fillStyle = "#9fd8ff";
+    ctx.fillText(`ПРИГОТОВЬСЯ… ${Math.ceil(r.calmLeft)}`, bx + bw, y + 29);
+  } else {
+    ctx.fillStyle = r.inside ? "#b8f28b" : "#ffd08a";
+    ctx.fillText(r.inside ? "В ЗОНЕ" : "ВНЕ ЗОНЫ", bx + bw, y + 29);
+  }
 
   // длинный прямоугольник-дорожка
   ctx.fillStyle = "#152b3d";
