@@ -1583,11 +1583,8 @@ function drawBackground() {
   ctx.arc(1040, 110, 48, 0, Math.PI * 2);
   ctx.fill();
 
-  // облака (медленно плывут)
-  ctx.fillStyle = "rgba(255, 255, 255, 0.75)";
-  const cloudShift = (game.time * 12) % (W + 300);
-  drawCloud(180 + cloudShift - 150, 90, 1);
-  drawCloud(720 + cloudShift * 0.6 - 150, 140, 0.75);
+  // облака: случайная генерация, медленно плывут
+  drawClouds();
 
   // дальний берег, лес и деревня (статичная часть кэшируется)
   if (!sceneryCanvas) buildScenery();
@@ -1714,12 +1711,124 @@ function drawBackground() {
   }
 }
 
-function drawCloud(x, y, scale) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, 70 * scale, 26 * scale, 0, 0, Math.PI * 2);
-  ctx.ellipse(x + 50 * scale, y - 14 * scale, 46 * scale, 24 * scale, 0, 0, Math.PI * 2);
-  ctx.ellipse(x - 50 * scale, y - 6 * scale, 40 * scale, 20 * scale, 0, 0, Math.PI * 2);
-  ctx.fill();
+// ---------- ОБЛАКА: СЛУЧАЙНАЯ РЕАЛИСТИЧНАЯ ГЕНЕРАЦИЯ ----------
+let cloudSprites = [];
+let cloudList = [];
+let cloudsReady = false;
+
+// Облако рисуется в offscreen-canvas из множества мягких клубов:
+// снизу-слева холодная тень, сверху-справа — свет солнца
+function makeCloudSprite(w, h, seed) {
+  // запас по краям канваса, чтобы мягкие края клубов не обрезались в прямоугольник
+  const pad = Math.ceil(h * 0.45);
+  const cv = document.createElement("canvas");
+  cv.width = w + pad * 2;
+  cv.height = h + pad * 2;
+  const g = cv.getContext("2d");
+  g.translate(pad, pad);
+  const rnd = (n) => {
+    const v = Math.sin(seed * 12.9898 + n * 78.233) * 43758.5453;
+    return v - Math.floor(v);
+  };
+  const baseY = h * 0.7;
+  const puffs = [];
+  const n = 12 + Math.floor(rnd(1) * 8);
+  for (let i = 0; i < n; i++) {
+    const u = (i + rnd(i + 2)) / n;
+    const shape = Math.sin(u * Math.PI);
+    const r = h * (0.13 + 0.19 * shape) * (0.75 + 0.5 * rnd(i + 31));
+    const px = w * (0.1 + 0.8 * u) + (rnd(i + 11) - 0.5) * w * 0.07;
+    const py = baseY - r * 0.55 - shape * h * 0.24 * (0.6 + 0.5 * rnd(i + 7));
+    puffs.push({ x: px, y: py, r });
+  }
+  // верхние клубы, чтобы облако было пышным
+  for (let j = 0; j < 5; j++) {
+    const u = 0.25 + rnd(j + 61) * 0.5;
+    const r = h * (0.15 + 0.14 * rnd(j + 47));
+    puffs.push({
+      x: w * u,
+      y: baseY - h * (0.3 + 0.16 * rnd(j + 53)) - r * 0.4,
+      r
+    });
+  }
+  // холодная тень снизу-слева
+  for (const p of puffs) {
+    const sx = p.x - p.r * 0.16;
+    const sy = p.y + p.r * 0.42;
+    const grad = g.createRadialGradient(sx, sy, p.r * 0.1, sx, sy, p.r);
+    grad.addColorStop(0, "rgba(126, 148, 180, 0.40)");
+    grad.addColorStop(0.62, "rgba(140, 162, 192, 0.20)");
+    grad.addColorStop(1, "rgba(150, 172, 200, 0)");
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(sx, sy, p.r, 0, Math.PI * 2);
+    g.fill();
+  }
+  // освещённые белые шапки (со сдвигом к солнцу — вправо-вверх)
+  for (const p of puffs) {
+    const lx = p.x + p.r * 0.14;
+    const ly = p.y - p.r * 0.12;
+    const grad = g.createRadialGradient(lx, ly, p.r * 0.08, lx, ly, p.r * 1.05);
+    grad.addColorStop(0, "rgba(255, 255, 255, 0.95)");
+    grad.addColorStop(0.52, "rgba(250, 252, 255, 0.72)");
+    grad.addColorStop(0.8, "rgba(240, 246, 255, 0.30)");
+    grad.addColorStop(1, "rgba(240, 246, 255, 0)");
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(lx, ly, p.r * 1.05, 0, Math.PI * 2);
+    g.fill();
+  }
+  // тёплый солнечный отблеск справа
+  const sunSide = g.createRadialGradient(w * 0.68, h * 0.42, w * 0.04, w * 0.68, h * 0.42, w * 0.3);
+  sunSide.addColorStop(0, "rgba(255, 248, 220, 0.20)");
+  sunSide.addColorStop(1, "rgba(255, 248, 220, 0)");
+  g.fillStyle = sunSide;
+  g.beginPath();
+  g.arc(w * 0.68, h * 0.42, w * 0.3, 0, Math.PI * 2);
+  g.fill();
+  return cv;
+}
+
+function initClouds() {
+  cloudsReady = true;
+  cloudSprites = [];
+  const variants = 5;
+  for (let i = 0; i < variants; i++) {
+    const w = 260 + Math.floor(Math.random() * 140);
+    const h = Math.floor(w * (0.42 + Math.random() * 0.13));
+    cloudSprites.push(makeCloudSprite(w, h, 100 + i * 37 + Math.floor(Math.random() * 90)));
+  }
+  cloudList = [];
+  const count = 7 + Math.floor(Math.random() * 3);
+  for (let i = 0; i < count; i++) {
+    const far = Math.random() < 0.35;
+    const scale = far ? 0.5 + Math.random() * 0.25 : 0.85 + Math.random() * 0.5;
+    const spriteIndex = Math.floor(Math.random() * cloudSprites.length);
+    const baseX = Math.random() * (W + 600) - 300;
+    const y = far ? 60 + Math.random() * 85 : 95 + Math.random() * 160;
+    const speed = far ? 4 + Math.random() * 5 : 9 + Math.random() * 10;
+    const alpha = far ? 0.55 + Math.random() * 0.2 : 0.78 + Math.random() * 0.2;
+    cloudList.push({ spriteIndex, baseX, y, scale, speed, alpha });
+  }
+  cloudList.sort((a, b) => a.scale - b.scale);
+}
+
+function drawClouds() {
+  if (!cloudsReady) initClouds();
+  const margin = 460;
+  const span = W + margin * 2;
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  for (const c of cloudList) {
+    const sp = cloudSprites[c.spriteIndex];
+    const w = sp.width * c.scale;
+    const h = sp.height * c.scale;
+    const x = ((c.baseX + game.time * c.speed) % span + span) % span - margin;
+    ctx.globalAlpha = c.alpha;
+    ctx.drawImage(sp, x - w / 2, c.y - h / 2, w, h);
+  }
+  ctx.restore();
+  ctx.imageSmoothingEnabled = false;
 }
 
 function drawPier() {
