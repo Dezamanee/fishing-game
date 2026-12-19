@@ -1692,19 +1692,40 @@ function drawHangingFish() {
   const hangLen = 150 - 86 * ease + Math.sin(game.time * 3) * 2;
   const swayDeg = Math.sin(hf.t * 9) * 16 * Math.exp(-hf.t * 2.2) + Math.sin(game.time * 2.2) * 5;
   const rad = swayDeg * Math.PI / 180;
-  const fx = tip.x + Math.sin(rad) * hangLen;
-  const fy = tip.y + Math.cos(rad) * hangLen;
+  // точка рта рыбки — на конце лески
+  const mx = tip.x + Math.sin(rad) * hangLen;
+  const my = tip.y + Math.cos(rad) * hangLen;
 
   ctx.save();
   ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(tip.x, tip.y);
-  ctx.lineTo(fx, fy);
+  ctx.lineTo(mx, my);
+  ctx.stroke();
+  // крючок в рту
+  ctx.strokeStyle = "rgba(235, 240, 245, 0.95)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(mx, my + 2, 4.5, Math.PI * 0.1, Math.PI * 0.9);
   ctx.stroke();
   ctx.restore();
 
-  drawFishIcon(fx, fy + 10, 76, 44, hf.color, 1, rad, 0);
+  // рыбка висит вертикально, ртом вверх, и покачивается на леске
+  const w = 78, h = 44;
+  ctx.save();
+  ctx.translate(mx, my);
+  ctx.rotate(-Math.PI / 2 - rad);
+  if (fishSpriteReady) {
+    ctx.imageSmoothingEnabled = false;
+    const mouthX = w * 0.44;
+    ctx.drawImage(fishImg, -mouthX, -h / 2, w, h);
+  } else {
+    // заглушка: сдвигаем так, чтобы рот был в (0,0)
+    ctx.translate(-w * 0.3, 0);
+    drawFishIcon(0, 0, w, h, hf.color, 1, 0, 0);
+  }
+  ctx.restore();
 }
 
 function drawHud() {
