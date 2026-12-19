@@ -2179,91 +2179,392 @@ function drawPier() {
   };
   drawBollard(410);
 
-  // --- фонарный столб у края пристани ---
+  // --- фонарный столб у края пристани (объёмный 3D-стиль) ---
   const lx = 448;
   const lampBase = deckTop;
   const lampTop = lampBase - 118;
-  ctx.fillStyle = pal.metal;
-  ctx.fillRect(lx - 3, lampTop + 8, 6, lampBase - lampTop - 8);
-  ctx.fillStyle = "rgba(255,255,255,0.12)";
-  ctx.fillRect(lx - 3, lampTop + 8, 1.5, lampBase - lampTop - 8);
-  ctx.fillStyle = pal.metal;
-  ctx.fillRect(lx - 8, lampBase - 6, 16, 8);
-  ctx.strokeStyle = pal.metal;
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(lx, lampTop + 14);
-  ctx.quadraticCurveTo(lx + 16, lampTop + 4, lx + 12, lampTop - 6);
-  ctx.stroke();
-  const fx = lx + 12, fy = lampTop + 4;
-  const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 36);
-  glow.addColorStop(0, "rgba(255, 232, 150, 0.30)");
-  glow.addColorStop(1, "rgba(255, 232, 150, 0)");
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(fx, fy, 36, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = pal.metal;
-  ctx.fillRect(fx - 6, fy - 9, 12, 4);
-  ctx.fillRect(fx - 5, fy + 6, 10, 3);
-  ctx.fillStyle = pal.glass;
-  ctx.fillRect(fx - 4.5, fy - 5, 9, 11);
-  ctx.fillStyle = "rgba(255,255,255,0.5)";
-  ctx.fillRect(fx - 3, fy - 4, 2, 7);
-  ctx.strokeStyle = "rgba(60,50,40,0.6)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(fx, fy - 5);
-  ctx.lineTo(fx, fy + 6);
-  ctx.stroke();
+  const fx = lx + 14, fy = lampTop + 6;
 
-  // --- спасательный круг на столбе ---
-  const buoyX = lx, buoyY = lampBase - 64;
-  ctx.lineWidth = 6;
-  for (let s = 0; s < 4; s++) {
-    ctx.strokeStyle = s % 2 === 0 ? pal.buoy : "#f4f0e6";
-    ctx.beginPath();
-    ctx.arc(buoyX, buoyY, 16, s * Math.PI / 2 + 0.15, (s + 1) * Math.PI / 2 - 0.15);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "rgba(40, 30, 20, 0.35)";
-  ctx.lineWidth = 1;
+  // тень от столба и фонаря на настиле (солнце справа)
+  const postShadow = ctx.createLinearGradient(lx, 0, lx - 64, 0);
+  postShadow.addColorStop(0, "rgba(8, 14, 20, 0.34)");
+  postShadow.addColorStop(1, "rgba(8, 14, 20, 0)");
+  ctx.fillStyle = postShadow;
   ctx.beginPath();
-  ctx.arc(buoyX, buoyY, 19.5, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(buoyX, buoyY, 12.5, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // --- ведро на настиле ---
-  const bucketX = 116, bucketTop = deckTop - 24, bucketBot = deckTop + 2;
-  ctx.fillStyle = "rgba(0,0,0,0.16)";
-  ctx.beginPath();
-  ctx.ellipse(bucketX + 4, bucketBot, 14, 3, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const bucketGrad = ctx.createLinearGradient(bucketX - 14, 0, bucketX + 14, 0);
-  bucketGrad.addColorStop(0, "#6d4a2a");
-  bucketGrad.addColorStop(0.5, "#a97645");
-  bucketGrad.addColorStop(1, "#5a3c21");
-  ctx.fillStyle = bucketGrad;
-  ctx.beginPath();
-  ctx.moveTo(bucketX - 14, bucketTop);
-  ctx.lineTo(bucketX + 14, bucketTop);
-  ctx.lineTo(bucketX + 10, bucketBot);
-  ctx.lineTo(bucketX - 10, bucketBot);
+  ctx.moveTo(lx - 5, lampBase + 3);
+  ctx.lineTo(lx + 7, lampBase + 3);
+  ctx.lineTo(lx - 38, lampBase - 2);
+  ctx.lineTo(lx - 64, lampBase - 1);
+  ctx.lineTo(lx - 40, lampBase + 5);
   ctx.closePath();
   ctx.fill();
-  ctx.strokeStyle = "rgba(45, 45, 50, 0.75)";
+
+  // тёплое световое пятно от фонаря на настиле
+  const lampPool = ctx.createRadialGradient(fx, lampBase + 1, 2, fx, lampBase + 1, 46);
+  lampPool.addColorStop(0, "rgba(255, 226, 140, 0.18)");
+  lampPool.addColorStop(1, "rgba(255, 226, 140, 0)");
+  ctx.fillStyle = lampPool;
+  ctx.beginPath();
+  ctx.ellipse(fx, lampBase + 1, 46, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // ступенчатое основание столба
+  ctx.fillStyle = "rgba(8, 12, 16, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(lx + 2, lampBase + 2, 15, 4.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const baseGrad = ctx.createLinearGradient(lx - 11, 0, lx + 11, 0);
+  baseGrad.addColorStop(0, "#232a31");
+  baseGrad.addColorStop(0.45, "#4d5864");
+  baseGrad.addColorStop(0.8, "#8a98a8");
+  baseGrad.addColorStop(1, "#3f4954");
+  ctx.fillStyle = baseGrad;
+  ctx.beginPath();
+  ctx.ellipse(lx, lampBase, 11, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillRect(lx - 10, lampBase - 5, 20, 5);
+  ctx.beginPath();
+  ctx.ellipse(lx, lampBase - 5, 10, 3.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // сужающийся постамент
+  ctx.beginPath();
+  ctx.moveTo(lx - 8, lampBase - 5);
+  ctx.lineTo(lx - 5, lampBase - 20);
+  ctx.lineTo(lx + 5, lampBase - 20);
+  ctx.lineTo(lx + 8, lampBase - 5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 235, 190, 0.16)";
+  ctx.beginPath();
+  ctx.moveTo(lx + 1, lampBase - 6);
+  ctx.lineTo(lx + 1, lampBase - 19);
+  ctx.lineTo(lx + 5, lampBase - 19);
+  ctx.lineTo(lx + 8, lampBase - 5);
+  ctx.lineTo(lx + 4, lampBase - 5);
+  ctx.closePath();
+  ctx.fill();
+
+  // ствол столба (цилиндр с блеском справа)
+  const shaftTop = lampTop + 14;
+  const shaftGrad = ctx.createLinearGradient(lx - 3.5, 0, lx + 3.5, 0);
+  shaftGrad.addColorStop(0, "#1e252c");
+  shaftGrad.addColorStop(0.38, "#46515e");
+  shaftGrad.addColorStop(0.72, "#8b9aab");
+  shaftGrad.addColorStop(1, "#39424d");
+  ctx.fillStyle = shaftGrad;
+  ctx.beginPath();
+  ctx.moveTo(lx - 4.5, lampBase - 18);
+  ctx.lineTo(lx - 3.2, shaftTop);
+  ctx.lineTo(lx + 3.2, shaftTop);
+  ctx.lineTo(lx + 4.5, lampBase - 18);
+  ctx.closePath();
+  ctx.fill();
+  // латунные кольца-пояски
+  for (const ry of [lampBase - 22, (lampBase + shaftTop) / 2 + 6, shaftTop + 6]) {
+    ctx.fillStyle = "#c79a3f";
+    ctx.beginPath();
+    ctx.ellipse(lx, ry, 5.2, 2.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 238, 175, 0.45)";
+    ctx.beginPath();
+    ctx.ellipse(lx + 1.5, ry - 0.6, 2.4, 1, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // верхняя накладка столба
+  ctx.fillStyle = "#2c343d";
+  ctx.fillRect(lx - 5, shaftTop - 4, 10, 5);
+  ctx.fillStyle = "rgba(255,255,255,0.18)";
+  ctx.fillRect(lx + 1, shaftTop - 4, 2.5, 5);
+
+  // кованый кронштейн с завитком
+  ctx.lineCap = "round";
+  ctx.strokeStyle = "#1f262d";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(lx, shaftTop - 2);
+  ctx.quadraticCurveTo(lx + 15, shaftTop - 12, fx, fy - 12);
+  ctx.stroke();
+  ctx.strokeStyle = "#7f8d9c";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(bucketX - 13, bucketTop + 5); ctx.lineTo(bucketX + 13, bucketTop + 5);
-  ctx.moveTo(bucketX - 11, bucketTop + 18); ctx.lineTo(bucketX + 11, bucketTop + 18);
+  ctx.moveTo(lx + 1.5, shaftTop - 4);
+  ctx.quadraticCurveTo(lx + 15, shaftTop - 13, fx - 1, fy - 13);
   ctx.stroke();
-  ctx.strokeStyle = pal.metal;
-  ctx.lineWidth = 2;
+  // нижняя растяжка кронштейна
+  ctx.strokeStyle = "#232a32";
+  ctx.lineWidth = 3;
   ctx.beginPath();
-  ctx.arc(bucketX, bucketTop, 14, Math.PI, Math.PI * 2);
+  ctx.moveTo(lx, shaftTop + 10);
+  ctx.quadraticCurveTo(lx + 11, shaftTop + 2, fx - 3, fy - 10);
   ctx.stroke();
+  // завиток
+  ctx.strokeStyle = "#232a32";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(lx + 5, shaftTop + 2, 6, Math.PI * 0.55, Math.PI * 1.45);
+  ctx.stroke();
+  ctx.lineCap = "butt";
+
+  // тёплое свечение фонаря
+  const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 52);
+  glow.addColorStop(0, "rgba(255, 233, 150, 0.40)");
+  glow.addColorStop(0.4, "rgba(255, 226, 130, 0.16)");
+  glow.addColorStop(1, "rgba(255, 226, 130, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(fx, fy, 52, 0, Math.PI * 2);
+  ctx.fill();
+
+  // корпус фонаря: колпак, стеклянная камера, поддон
+  const lampCapGrad = ctx.createLinearGradient(fx - 9, 0, fx + 9, 0);
+  lampCapGrad.addColorStop(0, "#1c232a");
+  lampCapGrad.addColorStop(0.6, "#48535f");
+  lampCapGrad.addColorStop(1, "#8a99aa");
+  ctx.fillStyle = lampCapGrad;
+  ctx.beginPath();
+  ctx.moveTo(fx - 10, fy - 10);
+  ctx.quadraticCurveTo(fx - 7, fy - 14, fx, fy - 18);
+  ctx.quadraticCurveTo(fx + 7, fy - 14, fx + 10, fy - 10);
+  ctx.lineTo(fx + 9, fy - 7.5);
+  ctx.lineTo(fx - 9, fy - 7.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#c79a3f";
+  ctx.beginPath();
+  ctx.arc(fx, fy - 19, 2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2a3139";
+  ctx.fillRect(fx - 8, fy - 8, 16, 2);
+  ctx.fillRect(fx - 7.5, fy - 6, 1.5, 13);
+  ctx.fillRect(fx + 6, fy - 6, 1.5, 13);
+  // стекло с тёплым градиентом
+  const glassGrad = ctx.createRadialGradient(fx, fy + 1, 1, fx, fy + 1, 10);
+  glassGrad.addColorStop(0, "#fff7cf");
+  glassGrad.addColorStop(0.45, "#ffe08a");
+  glassGrad.addColorStop(1, "#d99a2e");
+  ctx.fillStyle = glassGrad;
+  ctx.beginPath();
+  ctx.moveTo(fx - 6, fy - 6);
+  ctx.lineTo(fx + 6, fy - 6);
+  ctx.lineTo(fx + 5.2, fy + 7);
+  ctx.lineTo(fx - 5.2, fy + 7);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.55)";
+  ctx.beginPath();
+  ctx.ellipse(fx - 2.5, fy - 2, 1.6, 3.4, 0.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fffbe6";
+  ctx.beginPath();
+  ctx.ellipse(fx + 0.5, fy + 1, 2.1, 3.4, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // перекладины решётки
+  ctx.strokeStyle = "rgba(42, 49, 57, 0.8)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(fx, fy - 6);
+  ctx.lineTo(fx, fy + 7);
+  ctx.moveTo(fx - 5.7, fy + 0.5);
+  ctx.lineTo(fx + 5.7, fy + 0.5);
+  ctx.stroke();
+  // поддон фонаря
+  ctx.fillStyle = "#2a3139";
+  ctx.beginPath();
+  ctx.moveTo(fx - 8, fy + 7);
+  ctx.lineTo(fx + 8, fy + 7);
+  ctx.lineTo(fx + 6, fy + 10);
+  ctx.lineTo(fx - 6, fy + 10);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 230, 170, 0.35)";
+  ctx.fillRect(fx - 6.5, fy + 7, 13, 1.2);
+
+  // --- спасательный круг на столбе (объёмный) ---
+  const buoyX = lx, buoyY = lampBase - 64;
+  // тень на столбе
+  ctx.strokeStyle = "rgba(8, 14, 20, 0.25)";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(buoyX - 2, buoyY + 2, 16, 0, Math.PI * 2);
+  ctx.stroke();
+  // тёмная объёмная подложка
+  ctx.strokeStyle = "rgba(40, 30, 24, 0.55)";
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(buoyX, buoyY, 16, 0, Math.PI * 2);
+  ctx.stroke();
+  // цветные сегменты с бликом и тенью
+  for (let s = 0; s < 4; s++) {
+    const a0 = s * Math.PI / 2 + 0.18;
+    const a1 = (s + 1) * Math.PI / 2 - 0.18;
+    ctx.strokeStyle = s % 2 === 0 ? pal.buoy : "#f4f0e6";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(buoyX, buoyY, 16, a0, a1);
+    ctx.stroke();
+    ctx.strokeStyle = s % 2 === 0 ? "rgba(255, 170, 150, 0.65)" : "rgba(255, 255, 255, 0.85)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(buoyX, buoyY, 18, a0 + 0.08, a1 - 0.08);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(30, 22, 18, 0.35)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(buoyX, buoyY, 14, a0 + 0.08, a1 - 0.08);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(40, 30, 20, 0.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(buoyX, buoyY, 19.2, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(buoyX, buoyY, 12.8, 0, Math.PI * 2);
+  ctx.stroke();
+  // верёвочный леер
+  ctx.strokeStyle = pal.rope;
+  ctx.lineWidth = 1.6;
+  for (let q = 0; q < 4; q++) {
+    const ang = q * Math.PI / 2 + Math.PI / 4;
+    const bx = buoyX + Math.cos(ang) * 16;
+    const by = buoyY + Math.sin(ang) * 16;
+    ctx.beginPath();
+    ctx.ellipse(bx, by, 4.5, 2, ang + Math.PI / 2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  // крепление к столбу
+  ctx.fillStyle = "#2a3139";
+  ctx.fillRect(buoyX - 4, buoyY - 3, 8, 6);
+  ctx.fillStyle = "rgba(255,255,255,0.2)";
+  ctx.fillRect(buoyX, buoyY - 3, 2, 4);
+
+  // --- ведро на настиле (объёмное 3D) ---
+  const bucketX = 116;
+  const bucketBaseY = deckTop + 3;
+  const bucketTopY = bucketBaseY - 27;
+  const bTopRx = 16, bTopRy = 5;
+  const bBotRx = 11.5, bBotRy = 3.8;
+  // тень на настиле (солнце справа — тень уходит влево)
+  const bShadow = ctx.createLinearGradient(bucketX + 4, 0, bucketX - 36, 0);
+  bShadow.addColorStop(0, "rgba(8, 14, 20, 0.36)");
+  bShadow.addColorStop(1, "rgba(8, 14, 20, 0)");
+  ctx.fillStyle = bShadow;
+  ctx.beginPath();
+  ctx.ellipse(bucketX - 14, bucketBaseY + 1, 24, 4.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(8, 12, 16, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(bucketX + 1, bucketBaseY + 0.5, 12.5, 3.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // корпус-усечённый цилиндр
+  const bodyGrad = ctx.createLinearGradient(bucketX - bTopRx, 0, bucketX + bTopRx, 0);
+  bodyGrad.addColorStop(0, "#3c2818");
+  bodyGrad.addColorStop(0.28, "#6f4a2b");
+  bodyGrad.addColorStop(0.62, "#a77442");
+  bodyGrad.addColorStop(0.82, "#d9a563");
+  bodyGrad.addColorStop(1, "#7c5331");
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(bucketX - bTopRx, bucketTopY);
+  ctx.lineTo(bucketX + bTopRx, bucketTopY);
+  ctx.lineTo(bucketX + bBotRx, bucketBaseY);
+  ctx.quadraticCurveTo(bucketX, bucketBaseY + bBotRy, bucketX - bBotRx, bucketBaseY);
+  ctx.closePath();
+  ctx.fill();
+  // клёпки-дощечки
+  ctx.strokeStyle = "rgba(40, 24, 12, 0.38)";
+  ctx.lineWidth = 1;
+  for (const u of [-0.62, -0.3, 0, 0.32, 0.64]) {
+    ctx.beginPath();
+    ctx.moveTo(bucketX + u * bTopRx, bucketTopY + 1);
+    ctx.quadraticCurveTo(bucketX + u * (bTopRx + bBotRx) * 0.52, (bucketTopY + bucketBaseY) / 2, bucketX + u * bBotRx, bucketBaseY + 2);
+    ctx.stroke();
+  }
+  // металлические обручи
+  for (const [hy, k] of [[bucketTopY + 7, 1], [bucketBaseY - 6, 0.82]]) {
+    const rx = bTopRx * k, ry = bTopRy * k;
+    ctx.strokeStyle = "#2f353c";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(bucketX, hy, rx, ry, 0, 0.08, Math.PI - 0.08);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(200, 215, 230, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(bucketX, hy - 0.8, rx - 0.5, ry - 0.5, 0, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+    for (const u of [-0.75, -0.35, 0.05, 0.45, 0.8]) {
+      const px = bucketX + Math.sin(u * Math.PI / 2) * rx * 0.98;
+      const py = hy + Math.cos(u * Math.PI / 2) * ry * 0.95;
+      ctx.fillStyle = "rgba(15, 18, 22, 0.6)";
+      ctx.beginPath();
+      ctx.arc(px, py, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  // блик на правой стороне корпуса
+  ctx.fillStyle = "rgba(255, 240, 200, 0.22)";
+  ctx.beginPath();
+  ctx.moveTo(bucketX + bTopRx * 0.6, bucketTopY + 3);
+  ctx.lineTo(bucketX + bTopRx * 0.8, bucketTopY + 3);
+  ctx.lineTo(bucketX + bBotRx * 0.8, bucketBaseY - 3);
+  ctx.lineTo(bucketX + bBotRx * 0.55, bucketBaseY - 3);
+  ctx.closePath();
+  ctx.fill();
+  // верхний борт: объёмное кольцо
+  ctx.fillStyle = "#2b1c10";
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY, bTopRx, bTopRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#c89557";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY, bTopRx, bTopRy, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255, 235, 190, 0.55)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY - 0.6, bTopRx - 0.5, bTopRy - 0.5, 0, -Math.PI * 0.15, Math.PI * 0.85);
+  ctx.stroke();
+  // вода внутри
+  const waterGrad = ctx.createLinearGradient(bucketX - 12, 0, bucketX + 12, 0);
+  waterGrad.addColorStop(0, "#22486a");
+  waterGrad.addColorStop(0.55, "#3f8fc4");
+  waterGrad.addColorStop(1, "#7cc4e8");
+  ctx.fillStyle = waterGrad;
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY + 1.6, bTopRx - 2.6, bTopRy - 1.6, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(235, 250, 255, 0.65)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(bucketX + 3, bucketTopY + 1.2, 5.5, 1.2, -0.12, 0, Math.PI);
+  ctx.stroke();
+  // дужка ведра с ушками
+  ctx.strokeStyle = "#262d35";
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(bucketX - bTopRx + 1, bucketTopY - 1);
+  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 24, bucketX + bTopRx - 1, bucketTopY - 1);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(190, 205, 220, 0.55)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(bucketX - bTopRx + 2, bucketTopY - 2.4);
+  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 25.4, bucketX + bTopRx - 2, bucketTopY - 2.4);
+  ctx.stroke();
+  ctx.lineCap = "butt";
+  for (const sx of [bucketX - bTopRx + 1, bucketX + bTopRx - 1]) {
+    ctx.fillStyle = "#3a424c";
+    ctx.beginPath();
+    ctx.arc(sx, bucketTopY - 0.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.beginPath();
+    ctx.arc(sx + 0.5, bucketTopY - 1.2, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // --- бухта каната на настиле ---
   const rx = 212, ry = deckTop + 4;
