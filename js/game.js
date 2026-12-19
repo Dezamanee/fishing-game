@@ -158,6 +158,7 @@ const game = {
   reel: null,           // активная мини-игра вываживания (создаётся в startReel)
   zoneHold: false,      // зажата ли кнопка (ЛКМ/ПРОБЕЛ) — белая зона едет вправо
   intro: { offsetX: C.fishing.introStartX, phase: 0 }, // выход рыбака на пирс при старте
+  returnWalk: null,     // возврат на исходное место после поимки { offsetX, phase }
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -246,7 +247,7 @@ function shoulderPoint() {
 // Экранные координаты кончика удочки с учётом текущего поворота рук
 function rodTip() {
   const f = C.fisherman;
-  if (game.state === "reel" && game.rigTip) {
+  if ((game.state === "reel" || game.state === "intro" || game.state === "result") && game.rigTip) {
     return { x: game.rigTip.x, y: game.rigTip.y };
   }
   if (fullSheetReady) {
@@ -307,6 +308,11 @@ function addRipple(x, y, maxR, life) {
 // ---------- ДЕЙСТВИЯ ИГРОКА ----------
 function cast() {
   game.hangingFish = null;
+  game.returnWalk = null;
+  game.standX = 0;
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
   // Поплавок ещё не запущен: сначала идёт замах, лески нет.
   // Точка падения, скорости и время полёта считаются в момент броска (баллистика).
   game.bobber = {
@@ -373,18 +379,22 @@ function finishReel(success, reason) {
     addRipple(bx, by, 50, 0.6);
     game.hangingFish = null;
   }
-  if (r && typeof r.offsetX === "number") {
-    game.standX = r.offsetX * C.fisherman.scale;
-  }
+  // после поимки/схода рыбак на риге шагает обратно к исходной точке
+  game.standX = 0;
+  game.returnWalk = (r && typeof r.offsetX === "number" && Math.abs(r.offsetX) > 0.01)
+    ? { offsetX: r.offsetX, phase: 0 }
+    : null;
   game.bobber = null;
   game.zoneHold = false;
   game.rigPose = null;
+  game.rigMatrices = null;
   game.rigTip = null;
   setState("result");
+  if (game.returnWalk) updateReturnWalk(0);
 }
 
 function handleAction() {
-  if (game.state === "idle" || game.state === "result" && game.stateTime > 0.35) {
+  if (game.state === "idle" || (game.state === "result" && game.stateTime > 0.35 && !game.returnWalk)) {
     if (game.state === "result") game.message = null;
     cast();
   } else if (game.state === "biting") {
@@ -480,7 +490,8 @@ function update(dt) {
   } else if (game.state === "reel") {
     updateReelGame(dt);
   } else if (game.state === "result") {
-    if (game.stateTime > 1.6) setState("idle");
+    const walkingBack = updateReturnWalk(dt);
+    if (game.stateTime > 1.6 && !walkingBack) setState("idle");
   }
 
   updateLineBend(dt, prevBob);
@@ -628,6 +639,33 @@ function buildRig(pose) {
   };
 }
 
+// Поза шагающего рига (ходьба по пирсу): у места шаг плавно затихает
+function computeWalkPose(offsetX, phase) {
+  const remaining = Math.abs(offsetX);
+  const settle = Math.min(1, remaining / 26);
+  const amp = 0.15 + 0.85 * settle;
+  const swing = Math.sin(phase);
+  const pose = {
+    offsetX,
+    hipDrop: 0.9 * Math.abs(Math.cos(phase)) * amp,
+    lean0: 3 * settle,
+    bend1: 1 * settle,
+    bend2: 0.5 * settle,
+    headTilt: 0,
+    armR: 0,
+    elbowR: 0,
+    armL: 0,
+    elbowL: 0,
+    rod: -3 * settle + swing * 1.5 * amp,
+    phase,
+    stepAmp: amp
+  };
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+}
+
 // Старт игры: рыбак шагает по пирсу из-за левого края экрана на своё место
 function updateIntro(dt) {
   if (!game.intro) game.intro = { offsetX: C.fishing.introStartX, phase: 0 };
@@ -646,29 +684,36 @@ function updateIntro(dt) {
       return;
     }
   }
-  const remaining = Math.max(0, -it.offsetX);
-  const settle = Math.min(1, remaining / 26); // у места шаг плавно затихает
-  const amp = 0.15 + 0.85 * settle;
-  const swing = Math.sin(it.phase);
-  const pose = {
-    offsetX: it.offsetX,
-    hipDrop: 0.9 * Math.abs(Math.cos(it.phase)) * amp,
-    lean0: 3 * settle,
-    bend1: 1 * settle,
-    bend2: 0.5 * settle,
-    headTilt: 0,
-    armR: 0,
-    elbowR: 0,
-    armL: 0,
-    elbowL: 0,
-    rod: -3 * settle + swing * 1.5 * amp,
-    phase: it.phase,
-    stepAmp: amp
-  };
-  const built = buildRig(pose);
-  game.rigPose = pose;
-  game.rigMatrices = built.matrices;
-  game.rigTip = built.tipScreen;
+  computeWalkPose(it.offsetX, it.phase);
+}
+
+// Возврат на исходное место после поимки/схода: тот же шаг, только назад к нулю
+function updateReturnWalk(dt) {
+  const rw = game.returnWalk;
+  if (!rw) return false;
+  if (dt > 0) {
+    if (!rigReady()) {
+      game.returnWalk = null;
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
+      return false;
+    }
+    const step = C.fishing.introSpeed * dt;
+    rw.offsetX = rw.offsetX > 0
+      ? Math.max(0, rw.offsetX - step)
+      : Math.min(0, rw.offsetX + step);
+    rw.phase += dt * 9.5;
+    if (rw.offsetX === 0) {
+      game.returnWalk = null;
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
+      return false;
+    }
+  }
+  computeWalkPose(rw.offsetX, rw.phase);
+  return true;
 }
 
 // Геометрия мини-игры «рыбка в белой зоне» (панель в нижней части экрана)
@@ -2603,7 +2648,7 @@ function drawPier() {
 // Экранный X рыбака в текущем состоянии (для тени и отражения)
 function fishermanScreenX() {
   const f = C.fisherman;
-  if ((game.state === "reel" || game.state === "intro") && game.rigPose) {
+  if ((game.state === "reel" || game.state === "intro" || game.state === "result") && game.rigPose) {
     return f.x + game.rigPose.offsetX * f.scale;
   }
   if (game.state === "intro" && !game.rigPose) return null;
@@ -3154,7 +3199,7 @@ function render() {
   drawPier();
   drawFishermanShadow();
 
-  if ((game.state === "reel" || game.state === "intro") && rigReady() && game.rigPose && game.rigMatrices) {
+  if ((game.state === "reel" || game.state === "intro" || game.state === "result") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
     drawLineAndBobber();
   } else if (game.state === "intro") {
