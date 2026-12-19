@@ -152,6 +152,7 @@ const game = {
   holding: false,       // удерживается ли подмотка (ПРОБЕЛ/ЛКМ)
   rigPose: null,        // текущая поза сочленённого рыбака
   rigTip: null,         // экранные координаты кончика удочки рига
+  standX: 0,            // смещение рыбака вдоль пирса после вываживания, px
   caught: 0,
   lastCatch: null,
   message: null,        // { text, color, left }
@@ -243,7 +244,7 @@ function rodTip() {
     const fr = currentFullFrame();
     const s = f.scale;
     return {
-      x: f.x - fs.anchorX * s + fr.tipX * s,
+      x: f.x - fs.anchorX * s + fr.tipX * s + (game.standX || 0),
       y: f.bottomY - fs.anchorY * s + fr.tipY * s
     };
   }
@@ -358,6 +359,9 @@ function finishReel(success, reason) {
     showMessage("Рыба сорвалась…", "#ffb3a8", 1.4);
     addRipple(bx, by, 50, 0.6);
   }
+  if (game.reel && typeof game.reel.offsetX === "number") {
+    game.standX = game.reel.offsetX * C.fisherman.scale;
+  }
   game.bobber = null;
   game.holding = false;
   game.rigPose = null;
@@ -383,6 +387,12 @@ function update(dt) {
   if (game.message) {
     game.message.left -= dt;
     if (game.message.left <= 0) game.message = null;
+  }
+
+  // после вываживания рыбак плавно возвращается на исходное место
+  if (game.state === "idle" || game.state === "result") {
+    game.standX *= Math.exp(-dt * 4);
+    if (Math.abs(game.standX) < 0.5) game.standX = 0;
   }
 
   // круги на воде
@@ -574,9 +584,9 @@ function buildRig(pose) {
 
   const hipX = RIG.hip.x + pose.offsetX;
   const hipY = RIG.hip.y + pose.hipDrop;
-  const stride = Math.sin(pose.phase) * 5.5 * pose.stepAmp;
-  const liftR = Math.max(0, Math.cos(pose.phase)) * 3.2 * pose.stepAmp;
-  const liftL = Math.max(0, -Math.cos(pose.phase)) * 3.2 * pose.stepAmp;
+  const stride = Math.sin(pose.phase) * 8 * pose.stepAmp;
+  const liftR = Math.max(0, Math.cos(pose.phase)) * 4.5 * pose.stepAmp;
+  const liftL = Math.max(0, -Math.cos(pose.phase)) * 4.5 * pose.stepAmp;
 
   const makeLeg = (bootX, lift, tilt) => {
     const bootY = RIG.bootY - lift;
@@ -586,8 +596,8 @@ function buildRig(pose) {
     const boot = mMul(mMul(mTrans(bootX, bootY), mRot(tilt)), mTrans(-RIG.bootX, -RIG.bootY));
     return { thigh, shin, boot };
   };
-  const legR = makeLeg(RIG.bootX + pose.offsetX + stride, liftR, -6 * (liftR / 3.2));
-  const legL = makeLeg(RIG.bootX + pose.offsetX - stride, liftL, -6 * (liftL / 3.2));
+  const legR = makeLeg(RIG.bootX + pose.offsetX + stride, liftR, -8 * (liftR / 4.5));
+  const legL = makeLeg(RIG.bootX + pose.offsetX - stride, liftL, -8 * (liftL / 4.5));
 
   return {
     matrices: {
@@ -655,18 +665,18 @@ function updateFight(dt) {
 
     // шаги вдоль пирса: подматываем — шагаем назад, рыба тянет — тянет вперёд
     const prevOffset = r.offsetX;
-    if (r.effort > 0.25) r.offsetX -= dt * 5.5 * r.effort;
-    if (r.pull > 0.25 && !hold) r.offsetX += dt * 4.0 * r.pull;
-    r.offsetX += (0 - r.offsetX) * dt * 0.15;
-    r.offsetX = Math.max(-24, Math.min(6, r.offsetX));
-    const moving = Math.abs(r.offsetX - prevOffset) > dt * 0.5 || r.effort > 0.3 || r.pull > 0.3;
-    r.stepAmp = smooth(r.stepAmp, moving ? 1 : 0.15, 6);
-    r.phase += dt * (2.5 + 4.5 * Math.max(r.effort, r.pull * 0.7)) * (r.stepAmp > 0.2 ? 1 : 0.2);
+    if (r.effort > 0.2) r.offsetX -= dt * 30 * r.effort;
+    if (r.pull > 0.2 && !hold) r.offsetX += dt * 20 * r.pull;
+    r.offsetX = Math.max(-92, Math.min(10, r.offsetX));
+    const speed = Math.abs(r.offsetX - prevOffset) / Math.max(dt, 1e-4);
+    const moving = speed > 4 || r.effort > 0.25 || r.pull > 0.25;
+    r.stepAmp = smooth(r.stepAmp, moving ? 1 : 0.1, 7);
+    r.phase += dt * (3.5 + 0.16 * speed) * (r.stepAmp > 0.2 ? 1 : 0.15);
   }
 
   const pose = {
     offsetX: r.offsetX,
-    hipDrop: 1.8 * r.effort + 1.0 * r.pull,
+    hipDrop: 1.8 * r.effort + 1.0 * r.pull + 0.9 * Math.abs(Math.sin(r.phase)) * r.stepAmp,
     lean0: -7.5 * r.effort + 4.5 * r.pull,
     bend1: -2.2 * r.effort + 2.0 * r.pull,
     bend2: -1.4 * r.effort + 1.5 * r.pull,
@@ -1140,7 +1150,7 @@ function drawFullFisherman() {
   ctx.drawImage(
     fullSheetImg,
     fr.index * fs.frameW, 0, fs.frameW, fs.frameH,
-    dx, dy, fs.frameW * s, fs.frameH * s
+    dx + (game.standX || 0), dy, fs.frameW * s, fs.frameH * s
   );
 }
 
@@ -1319,6 +1329,22 @@ function drawRigPart(matrix, key) {
   ctx.restore();
 }
 
+function drawRigJoint(matrix, x, y, radius) {
+  const f = C.fisherman, s = f.scale;
+  const dx = f.x - f.fullSheet.anchorX * s;
+  const dy = f.bottomY - f.fullSheet.anchorY * s;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(dx + 96 * s, dy + 56 * s);
+  ctx.scale(s, s);
+  ctx.transform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
+  ctx.fillStyle = "#000000";
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
 function drawRigFisherman() {
   if (!game.rigPose || !game.reel || !game.reel.matrices) return false;
   const M = game.reel.matrices;
@@ -1330,6 +1356,19 @@ function drawRigFisherman() {
   drawRigPart(M.head, "head");
   drawRigPart(M.lUpper, "lUpper"); drawRigPart(M.lLower, "lLower");
   drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
+  // чёрные «суставы» перекрывают щели между частями при поворотах
+  drawRigJoint(M.bootL, RIG.knee.x, RIG.bootY, 5.5);
+  drawRigJoint(M.bootR, RIG.knee.x, RIG.bootY, 5.5);
+  drawRigJoint(M.thighL, RIG.knee.x, RIG.knee.y, 5.5);
+  drawRigJoint(M.thighR, RIG.knee.x, RIG.knee.y, 5.5);
+  drawRigJoint(M.backLow, RIG.hip.x, RIG.hip.y, 8.5);
+  drawRigJoint(M.backLow, RIG.spine1.x, RIG.spine1.y, 9.5);
+  drawRigJoint(M.backMid, RIG.spine2.x, RIG.spine2.y, 9);
+  drawRigJoint(M.backTop, RIG.neck.x, RIG.neck.y, 6);
+  drawRigJoint(M.backTop, RIG.shoulderL.x, RIG.shoulderL.y, 4);
+  drawRigJoint(M.backTop, RIG.shoulderR.x, RIG.shoulderR.y, 4.5);
+  drawRigJoint(M.lUpper, RIG.elbowL.x, RIG.elbowL.y, 4);
+  drawRigJoint(M.rUpper, RIG.elbowR.x, RIG.elbowR.y, 4.5);
   drawRigPart(M.rod, "rod");
   return true;
 }
