@@ -1685,31 +1685,31 @@ function drawBackground() {
     }
   }
 
-  // солнечная дорожка на воде
+  // солнце высоко в небе: на воде только короткий дневной блик у горизонта
   const sunX = 1040;
-  const pathGrad = ctx.createLinearGradient(0, wy, 0, H);
-  pathGrad.addColorStop(0, "rgba(255, 247, 205, 0.32)");
-  pathGrad.addColorStop(0.45, "rgba(255, 241, 190, 0.15)");
-  pathGrad.addColorStop(1, "rgba(255, 241, 190, 0)");
-  ctx.fillStyle = pathGrad;
+  ctx.save();
+  ctx.translate(sunX, wy + 30);
+  ctx.scale(1, 0.4);
+  const glow = ctx.createRadialGradient(0, 0, 4, 0, 0, 95);
+  glow.addColorStop(0, "rgba(255, 248, 210, 0.30)");
+  glow.addColorStop(0.55, "rgba(255, 244, 200, 0.12)");
+  glow.addColorStop(1, "rgba(255, 244, 200, 0)");
+  ctx.fillStyle = glow;
   ctx.beginPath();
-  ctx.moveTo(sunX - 28, wy);
-  ctx.lineTo(sunX + 28, wy);
-  ctx.lineTo(sunX + 115, H);
-  ctx.lineTo(sunX - 115, H);
-  ctx.closePath();
+  ctx.arc(0, 0, 95, 0, Math.PI * 2);
   ctx.fill();
-  // дрожащие солнечные блики
-  for (let i = 0; i < 52; i++) {
-    const t = i / 52;
-    const yy = wy + 8 + t * t * (waterH - 12);
-    const spread = 16 + t * 92;
+  ctx.restore();
+  // короткие дрожащие искры под солнцем
+  for (let i = 0; i < 22; i++) {
+    const t = i / 22;
+    const yy = wy + 8 + t * 64;
+    const spread = 10 + t * 34;
     const off = Math.sin(i * 2.37 + game.time * (1.1 + (i % 5) * 0.22)) * spread;
-    const w = (10 + t * 72) * (0.5 + 0.5 * Math.abs(Math.sin(game.time * 2.1 + i * 1.7)));
-    const a = (0.42 - t * 0.3) * (0.35 + 0.65 * Math.abs(Math.sin(game.time * 1.7 + i * 2.4)));
+    const w = (12 + t * 40) * (0.5 + 0.5 * Math.abs(Math.sin(game.time * 2.1 + i * 1.7)));
+    const a = (0.50 - t * 0.32) * (0.35 + 0.65 * Math.abs(Math.sin(game.time * 1.7 + i * 2.4)));
     ctx.fillStyle = `rgba(255, 247, 214, ${Math.max(0, a).toFixed(3)})`;
     ctx.beginPath();
-    ctx.ellipse(sunX + off, yy, w * 0.5, 1.4 + t * 2.0, 0, 0, Math.PI * 2);
+    ctx.ellipse(sunX + off, yy, w * 0.5, 1.4 + t * 1.2, 0, 0, Math.PI * 2);
     ctx.fill();
   }
 }
