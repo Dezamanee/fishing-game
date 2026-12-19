@@ -64,6 +64,13 @@ for (const key of rigKeys) {
 }
 function rigReady() { return rigLoaded === rigKeys.length; }
 
+// Иконка рыбки для мини-игры и подвешенной на удочке рыбы (assets/fish.png)
+const fishImg = new Image();
+let fishSpriteReady = false;
+fishImg.onload = () => { fishSpriteReady = true; };
+fishImg.onerror = () => { fishSpriteReady = false; };
+fishImg.src = C.fishing.fishIcon;
+
 function layeredReady() { return bodyReady && armsReady; }
 
 // Суммарная длительность кадров [from..to] покадрового рыбака, сек
@@ -148,11 +155,12 @@ const game = {
   bobber: null,         // { x, y, startX, startY, targetX, targetY }
   waitFor: 2,
   biteLeft: 0,
-  reel: { pointer: 0, dir: 1, zoneCenter: 0.5, left: 0 },
-  holding: false,       // удерживается ли подмотка (ПРОБЕЛ/ЛКМ)
+  reel: null,           // активная мини-игра вываживания (создаётся в startReel)
+  zoneKeys: { left: false, right: false }, // стрелки/A,D для белой зоны мини-игры
   rigPose: null,        // текущая поза сочленённого рыбака
   rigTip: null,         // экранные координаты кончика удочки рига
   standX: 0,            // смещение рыбака вдоль пирса после вываживания, px
+  hangingFish: null,    // пойманная рыбка, висящая на удочке { name, color, t }
   caught: 0,
   lastCatch: null,
   message: null,        // { text, color, left }
@@ -296,6 +304,7 @@ function addRipple(x, y, maxR, life) {
 
 // ---------- ДЕЙСТВИЯ ИГРОКА ----------
 function cast() {
+  game.hangingFish = null;
   // Поплавок ещё не запущен: сначала идёт замах, лески нет.
   // Точка падения, скорости и время полёта считаются в момент броска (баллистика).
   game.bobber = {
@@ -317,53 +326,56 @@ function cast() {
 
 function startReel() {
   const f = C.fishing;
-  game.holding = false;
+  game.zoneKeys.left = false;
+  game.zoneKeys.right = false;
   game.reel = {
-    tension: f.tensionStart,
-    stamina: 1,
+    fish: pickFish(),
     progress: f.progressStart,
-    fishRun: 0,
-    runPower: 1,
-    nextRunIn: rand(0.9, 1.6),
-    slackTime: 0,
+    zoneX: 0,
+    zoneTargetX: 0,
+    fishX: 0,
+    fishVX: rand(f.fishSpeedMin, f.fishSpeedMax) * (Math.random() < 0.5 ? -1 : 1),
+    fishFace: 1,
+    turnIn: rand(0.35, 0.8),
+    inside: false,
     effort: 0,
     pull: 0,
     offsetX: 0,
     phase: 0,
     stepAmp: 0,
-    runAnnounced: false,
     landedX: game.bobber ? game.bobber.x : (C.scene.pierRightX + 360),
     matrices: null
   };
   game.rigPose = null;
   game.rigTip = null;
   setState("reel");
-  updateFight(0);
+  updateReelGame(0);
 }
 
 function finishReel(success, reason) {
   const b = game.bobber;
   const bx = b ? b.x : C.scene.pierRightX + 300;
   const by = b ? b.y : C.scene.bobberY;
+  const r = game.reel;
   if (success) {
-    const fish = pickFish();
+    const fish = (r && r.fish) || pickFish();
     const weight = rand(fish.minWeight, fish.maxWeight);
     game.caught += 1;
     game.lastCatch = { name: fish.name, weight, color: fish.color };
     showMessage(`${fish.name} — ${weight.toFixed(2)} кг!`, "#b8f28b", 1.8);
     addRipple(bx, by, 70, 0.7);
-  } else if (reason === "break") {
-    showMessage("Леска оборвалась!", "#ffb3a8", 1.6);
-    addRipple(bx, by, 55, 0.7);
+    game.hangingFish = { name: fish.name, color: fish.color, weight, t: 0 };
   } else {
     showMessage("Рыба сорвалась…", "#ffb3a8", 1.4);
     addRipple(bx, by, 50, 0.6);
+    game.hangingFish = null;
   }
-  if (game.reel && typeof game.reel.offsetX === "number") {
-    game.standX = game.reel.offsetX * C.fisherman.scale;
+  if (r && typeof r.offsetX === "number") {
+    game.standX = r.offsetX * C.fisherman.scale;
   }
   game.bobber = null;
-  game.holding = false;
+  game.zoneKeys.left = false;
+  game.zoneKeys.right = false;
   game.rigPose = null;
   game.rigTip = null;
   setState("result");
@@ -394,6 +406,7 @@ function update(dt) {
     game.standX *= Math.exp(-dt * 4);
     if (Math.abs(game.standX) < 0.5) game.standX = 0;
   }
+  if (game.hangingFish) game.hangingFish.t += dt;
 
   // круги на воде
   for (let i = game.ripples.length - 1; i >= 0; i--) {
@@ -461,7 +474,7 @@ function update(dt) {
       setState("result");
     }
   } else if (game.state === "reel") {
-    updateFight(dt);
+    updateReelGame(dt);
   } else if (game.state === "result") {
     if (game.stateTime > 1.6) setState("idle");
   }
@@ -484,8 +497,8 @@ function updateLineBend(dt, prevBob) {
       if (len > 60) { tx = tx / len * 60; ty = ty / len * 60; }
     } else if (game.state === "reel" && game.reel) {
       const r = game.reel;
-      tx = Math.sin(game.time * 6) * (4 + 10 * r.pull) * r.runPower;
-      ty = 52 - 38 * Math.min(1, r.tension) + (1 - r.effort) * 10;
+      tx = Math.sin(game.time * 6) * (4 + 10 * r.pull);
+      ty = 52 - 22 * r.effort + 8 * r.pull;
     } else {
       tx = Math.sin(game.time * 1.7) * 7;
       ty = 52 + Math.sin(game.time * 2.3) * 4;
@@ -611,71 +624,94 @@ function buildRig(pose) {
   };
 }
 
-function updateFight(dt) {
+// Геометрия мини-игры «рыбка в белой зоне» (посередине экрана)
+const FISHZONE = {
+  panelW: 640,
+  panelH: 220,
+  panelY: 80,
+  zoneW: 92,
+  zoneH: 78,
+  fishW: 64,
+  fishH: 38
+};
+
+function fishField() {
+  const x = (W - FISHZONE.panelW) / 2;
+  const y = FISHZONE.panelY;
+  const innerX0 = x + 54;
+  const innerX1 = x + FISHZONE.panelW - 54;
+  const laneY = y + 124;
+  return {
+    x, y, w: FISHZONE.panelW, h: FISHZONE.panelH,
+    innerX0, innerX1, laneY,
+    laneCX: (innerX0 + innerX1) / 2,
+    laneHalf: (innerX1 - innerX0) / 2
+  };
+}
+
+function updateReelGame(dt) {
   const r = game.reel;
   const b = game.bobber;
   const f = C.fishing;
   if (!r) return;
 
-  if (dt > 0) {
-    // рывки рыбы
-    if (r.fishRun > 0) {
-      r.fishRun -= dt;
-    } else {
-      r.nextRunIn -= dt;
-      if (r.nextRunIn <= 0) {
-        const vigor = 0.55 + 0.45 * r.stamina;
-        r.fishRun = rand(0.55, 1.05) * vigor;
-        r.runPower = rand(0.75, 1.15) * vigor;
-        r.nextRunIn = rand(1.5, 2.6) + r.fishRun * 0.5;
-      }
-    }
-    const runActive = r.fishRun > 0;
-    const hold = !!game.holding;
+  const field = fishField();
+  const zoneLimit = Math.max(0, field.laneHalf - FISHZONE.zoneW / 2);
+  const fishLimit = Math.max(0, field.laneHalf - FISHZONE.fishW / 2);
 
-    // натяжение и продвижение к берегу
-    let dT = 0;
-    if (hold) {
-      dT += (runActive ? f.tensionRun : f.tensionReel) * dt;
-      if (!runActive) r.progress += f.progressReel * dt;
-    } else {
-      dT -= f.tensionRelease * dt;
-      if (runActive) dT += f.runPull * r.runPower * dt;
-      r.progress -= (runActive ? f.progressLoseRun : f.progressLose) * dt;
+  if (dt > 0) {
+    // белая зона: мышь (pointermove) или A/D, стрелки
+    const keyDir = (game.zoneKeys.right ? 1 : 0) - (game.zoneKeys.left ? 1 : 0);
+    if (keyDir !== 0) r.zoneTargetX += keyDir * 560 * dt;
+    r.zoneTargetX = Math.max(-zoneLimit, Math.min(zoneLimit, r.zoneTargetX));
+    r.zoneX += (r.zoneTargetX - r.zoneX) * (1 - Math.exp(-dt * f.zoneFollowSpeed));
+
+    // рыбка случайно плавает влево и вправо
+    r.turnIn -= dt;
+    if (r.turnIn <= 0) {
+      r.turnIn = rand(0.22, 0.7);
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      const pause = Math.random() < 0.18;
+      r.fishVX = pause ? 0 : dir * rand(f.fishSpeedMin, f.fishSpeedMax);
     }
-    r.tension = Math.max(0, Math.min(1.15, r.tension + dT));
+    r.fishX += r.fishVX * dt;
+    if (r.fishX <= -fishLimit) {
+      r.fishX = -fishLimit;
+      r.fishVX = Math.abs(r.fishVX) || rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
+      r.turnIn = Math.max(r.turnIn, 0.15);
+    }
+    if (r.fishX >= fishLimit) {
+      r.fishX = fishLimit;
+      r.fishVX = -Math.abs(r.fishVX) || -rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
+      r.turnIn = Math.max(r.turnIn, 0.15);
+    }
+    if (Math.abs(r.fishVX) > 1) r.fishFace = r.fishVX > 0 ? 1 : -1;
+
+    // прогресс: в белой зоне растёт, вне её — падает
+    r.inside = Math.abs(r.fishX - r.zoneX) <= FISHZONE.zoneW / 2 - 4;
+    if (r.inside) r.progress += f.catchRate * dt;
+    else r.progress -= f.loseRate * dt;
     r.progress = Math.max(0, Math.min(1, r.progress));
 
-    // усталость рыбы
-    if (hold && !runActive) r.stamina = Math.max(0, r.stamina - f.staminaDrain * dt);
-    else if (runActive && r.tension > 0.55) r.stamina = Math.max(0, r.stamina - f.staminaDrain * 0.6 * dt);
-
-    // слишком слабое натяжение
-    if (r.tension < f.lowTension) r.slackTime += dt;
-    else r.slackTime = Math.max(0, r.slackTime - dt * 2);
-
-    if (r.tension >= 1) { finishReel(false, "break"); return; }
-    if (r.progress <= 0.02 || r.slackTime > f.slackLimit) { finishReel(false, "escape"); return; }
+    if (r.progress <= 0) { finishReel(false, "escape"); return; }
     if (r.progress >= 1) { finishReel(true); return; }
 
-    const runNow = r.fishRun > 0;
     const smooth = (cur, target, rate) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
-    r.effort = smooth(r.effort, hold ? 1 : 0, 8);
-    r.pull = smooth(r.pull, runNow ? 1 : 0, 6);
+    r.effort = smooth(r.effort, r.inside ? 1 : 0.15, 8);
+    r.pull = smooth(r.pull, r.inside ? 0 : 0.85, 6);
 
-    // Движение вдоль пирса: подматываешь — тянет удочку на себя с чуть-чуть назад,
-    // отпустил клавишу и рыба тянет — она волочёт его вперёд (вправо, к воде)
+    // рыбка в зоне — тянет удочку на себя; вышла из зоны — тянет рыбака к воде
     const prevOffset = r.offsetX;
-    if (r.effort > 0.2) r.offsetX -= dt * 6 * r.effort;
-    if (r.pull > 0.2 && !hold) r.offsetX += dt * 26 * r.pull;
-    r.offsetX = Math.max(-70, Math.min(50, r.offsetX));
+    if (r.effort > 0.25) r.offsetX -= dt * 4 * r.effort;
+    if (r.pull > 0.25) r.offsetX += dt * 16 * r.pull;
+    r.offsetX = Math.max(-60, Math.min(46, r.offsetX));
     const speed = Math.abs(r.offsetX - prevOffset) / Math.max(dt, 1e-4);
-    const walking = speed > 9 || r.pull > 0.25;
-    r.stepAmp = smooth(r.stepAmp, walking ? 1 : (r.effort > 0.25 ? 0.45 : 0.1), 7);
+    const walking = speed > 7;
+    r.stepAmp = smooth(r.stepAmp, walking ? 1 : (r.effort > 0.25 ? 0.4 : 0.15), 7);
     r.phase += dt * (3.5 + 0.16 * speed) * (r.stepAmp > 0.2 ? 1 : 0.15);
   }
 
-  // Потягивание удочки на себя вверх при подмотке: циклический рывок
+  // Потягивание удочки на себя вверх, когда рыбка удерживается в зоне
   const tug = r.effort * (0.5 + 0.5 * Math.sin(r.phase * 2));
   const pose = {
     offsetX: r.offsetX,
@@ -685,10 +721,10 @@ function updateFight(dt) {
     bend2: -1.4 * r.effort + 1.5 * r.pull - 1.0 * tug,
     headTilt: 2.2 * r.effort - 1.8 * r.pull + 1.5 * tug,
     armR: -8 * r.effort + 5 * r.pull - 6 * tug,
-    elbowR: -14 * r.effort + 10 * r.pull + 5 * r.tension - 12 * tug,
+    elbowR: -14 * r.effort + 10 * r.pull - 12 * tug,
     armL: -6 * r.effort + 4 * r.pull - 5 * tug,
     elbowL: -12 * r.effort + 8 * r.pull - 10 * tug,
-    rod: 6 + 12 * r.tension + 8 * r.pull - 16 * tug,
+    rod: 6 + 10 * r.effort + 6 * r.pull - 16 * tug,
     phase: r.phase,
     stepAmp: r.stepAmp
   };
@@ -700,10 +736,9 @@ function updateFight(dt) {
   // поплавок приближается к пирсу по мере вываживания
   if (b) {
     const nearX = C.scene.pierRightX + 72;
-    const runActive = r.fishRun > 0;
-    const wig = runActive ? Math.sin(game.time * 9) * 26 * r.runPower * r.pull : Math.sin(game.time * 2.2) * 4;
+    const wig = Math.sin(game.time * (4 + 6 * (1 - r.effort))) * (6 + 18 * r.pull);
     b.x = r.landedX + (nearX - r.landedX) * r.progress + wig;
-    b.y = C.scene.bobberY + Math.sin(game.time * 3) * 2.5 + (runActive ? Math.sin(game.time * 22) * 3 + 2 : 0);
+    b.y = C.scene.bobberY + Math.sin(game.time * 3) * 2.5 + r.pull * 3;
   }
 }
 
@@ -1376,86 +1411,119 @@ function drawRigFisherman() {
   return true;
 }
 
-function drawReelBar() {
-  if (game.state !== "reel") return;
-  const f = C.fishing;
-  const r = game.reel;
-  const w = 640, h = 146;
-  const x = (W - w) / 2, y = H - h - 20;
-  const bx = x + 24, bw = w - 48;
+// Иконка рыбки: assets/fish.png, а если файла ещё нет — нарисованная заглушка
+function drawFishIcon(cx, cy, w, h, color, flip, rot, bob) {
+  ctx.save();
+  ctx.translate(cx, cy + (bob || 0));
+  ctx.rotate(rot || 0);
+  ctx.scale(flip < 0 ? -1 : 1, 1);
+  if (fishSpriteReady) {
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fishImg, -w / 2, -h / 2, w, h);
+  } else {
+    ctx.fillStyle = color || "#7fa33a";
+    ctx.beginPath();
+    ctx.ellipse(-w * 0.06, 0, w * 0.34, h * 0.36, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.36, 0);
+    ctx.lineTo(-w * 0.5, -h * 0.32);
+    ctx.lineTo(-w * 0.5, h * 0.32);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(w * 0.14, -h * 0.08, Math.max(2, h * 0.1), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#10202c";
+    ctx.beginPath();
+    ctx.arc(w * 0.16, -h * 0.08, Math.max(1, h * 0.05), 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
 
-  ctx.fillStyle = "rgba(12, 20, 30, 0.78)";
+function drawFishMinigame() {
+  if (game.state !== "reel" || !game.reel) return;
+  const r = game.reel;
+  const field = fishField();
+  const x = field.x, y = field.y, w = field.w, h = field.h;
+
+  ctx.fillStyle = "rgba(12, 20, 30, 0.72)";
   roundRect(x, y, w, h, 16);
   ctx.fill();
 
-  const runActive = r.fishRun > 0;
-  ctx.textAlign = "left";
-  ctx.font = "bold 20px Segoe UI, Arial";
-  ctx.fillStyle = "#ffffff";
-  ctx.fillText("Натяжение лески", bx, y + 30);
-
-  let status = game.holding ? "ПОДМАТЫВАЕШЬ…" : "ЛЕСКА ОСЛАБЛЕНА";
-  let statusColor = game.holding ? "#b8f28b" : "#ffd08a";
-  if (runActive) {
-    status = game.holding ? "РЫБА ТЯНЕТ — ОТПУСТИ!" : "РЫБА ТЯНЕТ…";
-    statusColor = "#ff8f7a";
-  }
-  ctx.textAlign = "right";
-  ctx.font = "bold 16px Segoe UI, Arial";
-  ctx.fillStyle = statusColor;
-  ctx.fillText(status, bx + bw, y + 29);
-
-  // полоса натяжения
-  const by = y + 40, bh = 20;
-  const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
-  grad.addColorStop(0, "#2f5f8a");
-  grad.addColorStop(0.16, "#4f9a5d");
-  grad.addColorStop(0.62, "#5fd17a");
-  grad.addColorStop(0.8, "#ffd05a");
-  grad.addColorStop(0.9, "#ff7a4a");
-  grad.addColorStop(1, "#e33b2e");
-  ctx.fillStyle = grad;
-  roundRect(bx, by, bw, bh, 8);
-  ctx.fill();
-
-  const t = Math.max(0, Math.min(1, r.tension));
-  const mx = bx + t * bw;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(mx - 3, by - 6, 6, bh + 12);
-  ctx.beginPath();
-  ctx.moveTo(mx - 8, by - 12);
-  ctx.lineTo(mx + 8, by - 12);
-  ctx.lineTo(mx, by - 2);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.font = "13px Segoe UI, Arial";
-  ctx.fillStyle = "rgba(255,255,255,0.7)";
-  ctx.textAlign = "left";
-  ctx.fillText("слабо", bx, y + 78);
-  ctx.textAlign = "right";
-  ctx.fillStyle = "rgba(255, 130, 110, 0.95)";
-  ctx.fillText("рвётся", bx + bw, y + 78);
-
   ctx.textAlign = "center";
-  ctx.font = "15px Segoe UI, Arial";
-  ctx.fillStyle = "rgba(255,255,255,0.88)";
-  ctx.fillText("Держи ПРОБЕЛ / ЛКМ — подматывай · отпусти — ослабь леску", W / 2, y + 100);
+  ctx.font = "bold 21px Segoe UI, Arial";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Держи рыбку в белой зоне", W / 2, y + 34);
 
+  ctx.font = "14px Segoe UI, Arial";
+  ctx.fillStyle = "rgba(255,255,255,0.65)";
+  ctx.fillText("Управляй белой зоной мышью или клавишами A / D / ← →", W / 2, y + 56);
+
+  // дорожка
+  ctx.fillStyle = "rgba(30, 60, 85, 0.55)";
+  roundRect(field.innerX0 - 10, field.laneY - 46, field.innerX1 - field.innerX0 + 20, 92, 12);
+  ctx.fill();
+
+  // белая зона, которую надо держать под рыбкой
+  const zx = field.laneCX + r.zoneX;
+  ctx.save();
+  ctx.shadowColor = r.inside ? "rgba(184, 242, 139, 0.9)" : "rgba(255, 255, 255, 0.25)";
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+  roundRect(zx - FISHZONE.zoneW / 2, field.laneY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 10);
+  ctx.fill();
+  ctx.restore();
+
+  // рыбка
+  const fx = field.laneCX + r.fishX;
+  drawFishIcon(
+    fx, field.laneY, FISHZONE.fishW, FISHZONE.fishH,
+    r.fish ? r.fish.color : "#7fa33a",
+    r.fishFace, 0, Math.sin(game.time * 4) * 2
+  );
+
+  // прогресс поимки
+  const pbX = x + 80, pbW = w - 160, pbY = y + 190, pbH = 12;
   ctx.textAlign = "left";
   ctx.font = "13px Segoe UI, Arial";
-  ctx.fillStyle = "rgba(255,255,255,0.85)";
-  ctx.fillText("До берега", bx, y + 124);
+  ctx.fillStyle = "rgba(255,255,255,0.8)";
+  ctx.fillText("Прогресс поимки", pbX, pbY - 7);
   ctx.textAlign = "right";
-  ctx.fillText(`Силы рыбы: ${Math.round(r.stamina * 100)}%`, bx + bw, y + 124);
-
-  const py = y + 130, ph = 10;
+  ctx.fillText(`${Math.round(r.progress * 100)}%`, pbX + pbW, pbY - 7);
   ctx.fillStyle = "#1c3348";
-  roundRect(bx, py, bw, ph, 5);
+  roundRect(pbX, pbY, pbW, pbH, 6);
   ctx.fill();
-  ctx.fillStyle = "#57c7ff";
-  roundRect(bx, py, Math.max(5, bw * r.progress), ph, 5);
+  ctx.fillStyle = r.inside ? "#5fd17a" : "#57c7ff";
+  roundRect(pbX, pbY, Math.max(6, pbW * r.progress), pbH, 6);
   ctx.fill();
+}
+
+// Пойманная рыбка висит на удочке после вытягивания
+function drawHangingFish() {
+  const hf = game.hangingFish;
+  if (!hf || (game.state !== "result" && game.state !== "idle")) return;
+  const tip = rodTip();
+  const lift = Math.min(1, hf.t / 0.45);
+  const ease = 1 - Math.pow(1 - lift, 3);
+  const hangLen = 150 - 86 * ease + Math.sin(game.time * 3) * 2;
+  const swayDeg = Math.sin(hf.t * 9) * 16 * Math.exp(-hf.t * 2.2) + Math.sin(game.time * 2.2) * 5;
+  const rad = swayDeg * Math.PI / 180;
+  const fx = tip.x + Math.sin(rad) * hangLen;
+  const fy = tip.y + Math.cos(rad) * hangLen;
+
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(tip.x, tip.y);
+  ctx.lineTo(fx, fy);
+  ctx.stroke();
+  ctx.restore();
+
+  drawFishIcon(fx, fy + 10, 76, 44, hf.color, 1, rad, 0);
 }
 
 function drawHud() {
@@ -1569,8 +1637,9 @@ function render() {
     drawLineAndBobber();
   }
 
+  drawHangingFish();
   drawBobber();
-  drawReelBar();
+  drawFishMinigame();
   drawHud();
 }
 
@@ -1585,24 +1654,46 @@ function loop(now) {
 }
 
 // ---------- ВВОД ----------
+function pointerToLogicalX(e) {
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width) return W / 2;
+  return (e.clientX - rect.left) / rect.width * W;
+}
+
+function aimZoneAtPointer(e) {
+  if (!game.reel) return;
+  const field = fishField();
+  const zoneLimit = Math.max(0, field.laneHalf - FISHZONE.zoneW / 2);
+  const rel = pointerToLogicalX(e) - field.laneCX;
+  game.reel.zoneTargetX = Math.max(-zoneLimit, Math.min(zoneLimit, rel));
+}
+
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space") {
     e.preventDefault();
-    if (e.repeat) return;
-    if (game.state === "reel") game.holding = true;
-    else handleAction();
+    if (!e.repeat) handleAction();
+    return;
+  }
+  if (game.state === "reel") {
+    if (e.code === "ArrowLeft" || e.code === "KeyA") game.zoneKeys.left = true;
+    if (e.code === "ArrowRight" || e.code === "KeyD") game.zoneKeys.right = true;
   }
 });
 window.addEventListener("keyup", (e) => {
-  if (e.code === "Space") game.holding = false;
+  if (e.code === "ArrowLeft" || e.code === "KeyA") game.zoneKeys.left = false;
+  if (e.code === "ArrowRight" || e.code === "KeyD") game.zoneKeys.right = false;
+});
+canvas.addEventListener("pointermove", (e) => {
+  if (game.state === "reel") aimZoneAtPointer(e);
 });
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
-  if (game.state === "reel") game.holding = true;
+  if (game.state === "reel") aimZoneAtPointer(e);
   else handleAction();
 });
-window.addEventListener("pointerup", () => { game.holding = false; });
-window.addEventListener("pointercancel", () => { game.holding = false; });
-window.addEventListener("blur", () => { game.holding = false; });
+window.addEventListener("blur", () => {
+  game.zoneKeys.left = false;
+  game.zoneKeys.right = false;
+});
 
 requestAnimationFrame(loop);
