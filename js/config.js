@@ -118,6 +118,23 @@ const CONFIG = {
       scale: 3
     },
 
+    // Части сочленённого рыбака (Спрайт-0008) для динамической анимации вываживания.
+    // x,y,w,h — положение и размер части в «полных» координатах исходного рисунка.
+    rigParts: {
+      backTop: { src: "assets/rig/backTop.png", x: 11, y: 57, w: 22, h: 19 },
+      backMid: { src: "assets/rig/backMid.png", x: 12, y: 76, w: 21, h: 20 },
+      backLow: { src: "assets/rig/backLow.png", x: 14, y: 96, w: 19, h: 17 },
+      head:    { src: "assets/rig/head.png",    x: 14, y: 33, w: 32, h: 26 },
+      thigh:   { src: "assets/rig/thigh.png",   x: 14, y: 105, w: 20, h: 24 },
+      shin:    { src: "assets/rig/shin.png",    x: 14, y: 129, w: 17, h: 27 },
+      boot:    { src: "assets/rig/boot.png",    x: 13, y: 153, w: 26, h: 20 },
+      rUpper:  { src: "assets/rig/rUpper.png",  x: 14, y: 55, w: 13, h: 21 },
+      rLower:  { src: "assets/rig/rLower.png",  x: 15, y: 76, w: 30, h: 22 },
+      lUpper:  { src: "assets/rig/lUpper.png",  x: 12, y: 58, w: 11, h: 14 },
+      lLower:  { src: "assets/rig/lLower.png",  x: 12, y: 72, w: 24, h: 18 },
+      rod:     { src: "assets/rig/rod.png",     x: 31, y: 21, w: 89, h: 86 }
+    },
+
     // Где плечо находится на кадре тела (в пикселях 112x152).
     // Пиксель (shoulderX, shoulderY) тела накладывается на пиксель (pivotX, pivotY) картинки рук.
     shoulderX: 21,
@@ -164,9 +181,23 @@ const CONFIG = {
     biteWindow: 1.5,       // сколько секунд горит «!» и можно подсечь, сек
 
     // Мини-игра «вываживание» после подсечки:
-    reelTime: 3.0,         // сколько длится вываживание, сек
-    reelZoneSize: 0.24,    // ширина зелёной зоны (0..1)
-    reelSpeed: 1.6         // скорость бегунка по шкале
+    reelTime: 3.0,         // (старое) не используется
+    reelZoneSize: 0.24,    // (старое) не используется
+    reelSpeed: 1.6,        // (старое) не используется
+
+    // --- Борьба с рыбой по натяжению лески ---
+    tensionStart: 0.45,    // старт натяжения (0..1)
+    tensionReel: 0.42,     // рост натяжения при подмотке, ед/с
+    tensionRun: 0.95,      // рост натяжения при подмотке во время рывка рыбы, ед/с
+    tensionRelease: 0.62,  // спад натяжения, когда катушку отпустили, ед/с
+    runPull: 0.30,         // рывок рыбы тянет леску даже при отпущенной катушке, ед/с
+    progressReel: 0.26,    // приближение рыбы к берегу при подмотке, доля/с
+    progressLoseRun: 0.16, // рыба уходит при рывке без подмотки, доля/с
+    progressLose: 0.05,    // рыба уходит при просто отпущенной леске, доля/с
+    staminaDrain: 0.13,    // усталость рыбы при подмотке, ед/с
+    slackLimit: 1.8,       // сколько секунд можно держать леску совсем слабой
+    lowTension: 0.16,      // порог «слабой» лески
+    progressStart: 0.25    // старт вываживания (доля пути к берегу)
   },
 
   // ---------- РЫБЫ ----------

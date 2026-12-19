@@ -52,6 +52,18 @@ bobberImg.onload = () => { bobberReady = true; };
 bobberImg.onerror = () => { bobberReady = false; };
 bobberImg.src = C.fisherman.bobber.src;
 
+// Части сочленённого рыбака для вываживания (assets/rig/*.png)
+const rigImgs = {};
+let rigLoaded = 0;
+const rigKeys = Object.keys(C.fisherman.rigParts);
+for (const key of rigKeys) {
+  const img = new Image();
+  img.onload = () => { rigLoaded += 1; };
+  img.src = C.fisherman.rigParts[key].src;
+  rigImgs[key] = img;
+}
+function rigReady() { return rigLoaded === rigKeys.length; }
+
 function layeredReady() { return bodyReady && armsReady; }
 
 // Суммарная длительность кадров [from..to] покадрового рыбака, сек
@@ -137,6 +149,9 @@ const game = {
   waitFor: 2,
   biteLeft: 0,
   reel: { pointer: 0, dir: 1, zoneCenter: 0.5, left: 0 },
+  holding: false,       // удерживается ли подмотка (ПРОБЕЛ/ЛКМ)
+  rigPose: null,        // текущая поза сочленённого рыбака
+  rigTip: null,         // экранные координаты кончика удочки рига
   caught: 0,
   lastCatch: null,
   message: null,        // { text, color, left }
@@ -220,6 +235,9 @@ function shoulderPoint() {
 // Экранные координаты кончика удочки с учётом текущего поворота рук
 function rodTip() {
   const f = C.fisherman;
+  if (game.state === "reel" && game.rigTip) {
+    return { x: game.rigTip.x, y: game.rigTip.y };
+  }
   if (fullSheetReady) {
     const fs = f.fullSheet;
     const fr = currentFullFrame();
@@ -297,29 +315,53 @@ function cast() {
 }
 
 function startReel() {
-  const zone = C.fishing.reelZoneSize;
-  game.reel.pointer = 0;
-  game.reel.dir = 1;
-  game.reel.zoneCenter = rand(zone / 2 + 0.02, 1 - zone / 2 - 0.02);
-  game.reel.left = C.fishing.reelTime;
+  const f = C.fishing;
+  game.holding = false;
+  game.reel = {
+    tension: f.tensionStart,
+    stamina: 1,
+    progress: f.progressStart,
+    fishRun: 0,
+    runPower: 1,
+    nextRunIn: rand(0.9, 1.6),
+    slackTime: 0,
+    effort: 0,
+    pull: 0,
+    offsetX: 0,
+    phase: 0,
+    stepAmp: 0,
+    runAnnounced: false,
+    landedX: game.bobber ? game.bobber.x : (C.scene.pierRightX + 360),
+    matrices: null
+  };
+  game.rigPose = null;
+  game.rigTip = null;
   setState("reel");
+  updateFight(0);
 }
 
-function finishReel(success) {
-  const tip = rodTip();
+function finishReel(success, reason) {
   const b = game.bobber;
+  const bx = b ? b.x : C.scene.pierRightX + 300;
+  const by = b ? b.y : C.scene.bobberY;
   if (success) {
     const fish = pickFish();
     const weight = rand(fish.minWeight, fish.maxWeight);
     game.caught += 1;
     game.lastCatch = { name: fish.name, weight, color: fish.color };
     showMessage(`${fish.name} — ${weight.toFixed(2)} кг!`, "#b8f28b", 1.8);
-    addRipple(b.targetX, b.targetY, 70, 0.7);
+    addRipple(bx, by, 70, 0.7);
+  } else if (reason === "break") {
+    showMessage("Леска оборвалась!", "#ffb3a8", 1.6);
+    addRipple(bx, by, 55, 0.7);
   } else {
-    showMessage("Сорвалась…", "#ffb3a8", 1.4);
-    addRipple(b.targetX, b.targetY, 50, 0.6);
+    showMessage("Рыба сорвалась…", "#ffb3a8", 1.4);
+    addRipple(bx, by, 50, 0.6);
   }
   game.bobber = null;
+  game.holding = false;
+  game.rigPose = null;
+  game.rigTip = null;
   setState("result");
 }
 
@@ -329,14 +371,6 @@ function handleAction() {
     cast();
   } else if (game.state === "biting") {
     startReel();
-  } else if (game.state === "reel") {
-    const r = game.reel;
-    const dist = Math.abs(r.pointer - r.zoneCenter);
-    if (dist <= C.fishing.reelZoneSize / 2) {
-      finishReel(true);
-    } else {
-      finishReel(false);
-    }
   }
 }
 
@@ -417,12 +451,7 @@ function update(dt) {
       setState("result");
     }
   } else if (game.state === "reel") {
-    const r = game.reel;
-    r.left -= dt;
-    r.pointer += r.dir * C.fishing.reelSpeed * dt;
-    if (r.pointer >= 1) { r.pointer = 1; r.dir = -1; }
-    if (r.pointer <= 0) { r.pointer = 0; r.dir = 1; }
-    if (r.left <= 0) finishReel(false);
+    updateFight(dt);
   } else if (game.state === "result") {
     if (game.stateTime > 1.6) setState("idle");
   }
@@ -443,6 +472,10 @@ function updateLineBend(dt, prevBob) {
       ty = -vy * 0.055 + 10;
       const len = Math.hypot(tx, ty);
       if (len > 60) { tx = tx / len * 60; ty = ty / len * 60; }
+    } else if (game.state === "reel" && game.reel) {
+      const r = game.reel;
+      tx = Math.sin(game.time * 6) * (4 + 10 * r.pull) * r.runPower;
+      ty = 52 - 38 * Math.min(1, r.tension) + (1 - r.effort) * 10;
     } else {
       tx = Math.sin(game.time * 1.7) * 7;
       ty = 52 + Math.sin(game.time * 2.3) * 4;
@@ -451,6 +484,214 @@ function updateLineBend(dt, prevBob) {
   const k = 1 - Math.exp(-dt * 10);
   game.lineBend.x += (tx - game.lineBend.x) * k;
   game.lineBend.y += (ty - game.lineBend.y) * k;
+}
+
+// ---------- ВЫВАЖИВАНИЕ: БОРЬБА С РЫБОЙ ПО НАТЯЖЕНИЮ ЛЕСКИ ----------
+// Суставы в полных координатах исходного спрайта (нейтральная поза)
+const RIG = {
+  hip: { x: 23, y: 106 },
+  spine1: { x: 22, y: 96 },
+  spine2: { x: 22, y: 76 },
+  neck: { x: 23, y: 58 },
+  shoulderR: { x: 20, y: 63 },
+  elbowR: { x: 20, y: 77 },
+  shoulderL: { x: 17, y: 63 },
+  elbowL: { x: 17, y: 73 },
+  grip: { x: 40, y: 97 },
+  tip: { x: 115, y: 21 },
+  knee: { x: 23, y: 129 },
+  thighLen: 23,
+  shinLen: 24,
+  bootX: 13,
+  bootY: 153
+};
+
+function mIdent() { return [1, 0, 0, 1, 0, 0]; }
+function mTrans(x, y) { return [1, 0, 0, 1, x, y]; }
+function mRot(deg) {
+  const r = deg * Math.PI / 180, c = Math.cos(r), s = Math.sin(r);
+  return [c, s, -s, c, 0, 0];
+}
+function mMul(m, n) {
+  return [
+    m[0] * n[0] + m[2] * n[1],
+    m[1] * n[0] + m[3] * n[1],
+    m[0] * n[2] + m[2] * n[3],
+    m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4],
+    m[1] * n[4] + m[3] * n[5] + m[5]
+  ];
+}
+function mAround(mParent, pivot, deg) {
+  return mMul(mMul(mMul(mParent, mTrans(pivot.x, pivot.y)), mRot(deg)), mTrans(-pivot.x, -pivot.y));
+}
+function mApply(m, x, y) {
+  return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
+}
+
+// Двухзвенная ИК ноги: бедро + голень, колено смотрит вперёд (вправо)
+function solveLegIK(hipX, hipY, ankleX, ankleY) {
+  const L1 = RIG.thighLen, L2 = RIG.shinLen;
+  let dx = ankleX - hipX, dy = ankleY - hipY;
+  let d = Math.hypot(dx, dy);
+  const maxD = L1 + L2 - 0.05;
+  if (d > maxD) { const k = maxD / d; dx *= k; dy *= k; d = maxD; }
+  const base = Math.atan2(dy, dx);
+  const cosA = (L1 * L1 + d * d - L2 * L2) / (2 * L1 * d);
+  const angA = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  const thighAng = base - angA;
+  const kneeX = hipX + Math.cos(thighAng) * L1;
+  const kneeY = hipY + Math.sin(thighAng) * L1;
+  const shinAng = Math.atan2(ankleY - kneeY, ankleX - kneeX);
+  return {
+    thighDeg: (thighAng - Math.PI / 2) * 180 / Math.PI,
+    shinDeg: (shinAng - Math.PI / 2) * 180 / Math.PI
+  };
+}
+
+function fullToScreen(p) {
+  const f = C.fisherman, fs = f.fullSheet, s = f.scale;
+  const dx = f.x - fs.anchorX * s;
+  const dy = f.bottomY - fs.anchorY * s;
+  return { x: dx + (p.x + 96) * s, y: dy + (p.y + 56) * s };
+}
+
+// Сборка матриц частей по позе: { matrices, tipFull, tipScreen }
+function buildRig(pose) {
+  const root = mTrans(pose.offsetX, pose.hipDrop);
+  const backLow = mAround(root, RIG.hip, pose.lean0);
+  const backMid = mAround(backLow, RIG.spine1, pose.bend1);
+  const backTop = mAround(backMid, RIG.spine2, pose.bend2);
+  const head = mAround(backTop, RIG.neck, pose.headTilt);
+  const rUpper = mAround(backTop, RIG.shoulderR, pose.armR);
+  const rLower = mAround(rUpper, RIG.elbowR, pose.elbowR);
+  const lUpper = mAround(backTop, RIG.shoulderL, pose.armL);
+  const lLower = mAround(lUpper, RIG.elbowL, pose.elbowL);
+
+  const grip = mApply(rLower, RIG.grip.x, RIG.grip.y);
+  const rod = mMul(mMul(mTrans(grip.x, grip.y), mRot(pose.rod)), mTrans(-RIG.grip.x, -RIG.grip.y));
+  const tipFull = mApply(rod, RIG.tip.x, RIG.tip.y);
+
+  const hipX = RIG.hip.x + pose.offsetX;
+  const hipY = RIG.hip.y + pose.hipDrop;
+  const stride = Math.sin(pose.phase) * 5.5 * pose.stepAmp;
+  const liftR = Math.max(0, Math.cos(pose.phase)) * 3.2 * pose.stepAmp;
+  const liftL = Math.max(0, -Math.cos(pose.phase)) * 3.2 * pose.stepAmp;
+
+  const makeLeg = (bootX, lift, tilt) => {
+    const bootY = RIG.bootY - lift;
+    const ik = solveLegIK(hipX, hipY, bootX + 10, bootY);
+    const thigh = mAround(root, RIG.hip, ik.thighDeg);
+    const shin = mAround(thigh, RIG.knee, ik.shinDeg - ik.thighDeg);
+    const boot = mMul(mMul(mTrans(bootX, bootY), mRot(tilt)), mTrans(-RIG.bootX, -RIG.bootY));
+    return { thigh, shin, boot };
+  };
+  const legR = makeLeg(RIG.bootX + pose.offsetX + stride, liftR, -6 * (liftR / 3.2));
+  const legL = makeLeg(RIG.bootX + pose.offsetX - stride, liftL, -6 * (liftL / 3.2));
+
+  return {
+    matrices: {
+      backLow, backMid, backTop, head,
+      rUpper, rLower, lUpper, lLower, rod,
+      thighR: legR.thigh, shinR: legR.shin, bootR: legR.boot,
+      thighL: legL.thigh, shinL: legL.shin, bootL: legL.boot
+    },
+    tipFull,
+    tipScreen: fullToScreen(tipFull)
+  };
+}
+
+function updateFight(dt) {
+  const r = game.reel;
+  const b = game.bobber;
+  const f = C.fishing;
+  if (!r) return;
+
+  if (dt > 0) {
+    // рывки рыбы
+    if (r.fishRun > 0) {
+      r.fishRun -= dt;
+    } else {
+      r.nextRunIn -= dt;
+      if (r.nextRunIn <= 0) {
+        const vigor = 0.55 + 0.45 * r.stamina;
+        r.fishRun = rand(0.55, 1.05) * vigor;
+        r.runPower = rand(0.75, 1.15) * vigor;
+        r.nextRunIn = rand(1.5, 2.6) + r.fishRun * 0.5;
+      }
+    }
+    const runActive = r.fishRun > 0;
+    const hold = !!game.holding;
+
+    // натяжение и продвижение к берегу
+    let dT = 0;
+    if (hold) {
+      dT += (runActive ? f.tensionRun : f.tensionReel) * dt;
+      if (!runActive) r.progress += f.progressReel * dt;
+    } else {
+      dT -= f.tensionRelease * dt;
+      if (runActive) dT += f.runPull * r.runPower * dt;
+      r.progress -= (runActive ? f.progressLoseRun : f.progressLose) * dt;
+    }
+    r.tension = Math.max(0, Math.min(1.15, r.tension + dT));
+    r.progress = Math.max(0, Math.min(1, r.progress));
+
+    // усталость рыбы
+    if (hold && !runActive) r.stamina = Math.max(0, r.stamina - f.staminaDrain * dt);
+    else if (runActive && r.tension > 0.55) r.stamina = Math.max(0, r.stamina - f.staminaDrain * 0.6 * dt);
+
+    // слишком слабое натяжение
+    if (r.tension < f.lowTension) r.slackTime += dt;
+    else r.slackTime = Math.max(0, r.slackTime - dt * 2);
+
+    if (r.tension >= 1) { finishReel(false, "break"); return; }
+    if (r.progress <= 0.02 || r.slackTime > f.slackLimit) { finishReel(false, "escape"); return; }
+    if (r.progress >= 1) { finishReel(true); return; }
+
+    const runNow = r.fishRun > 0;
+    const smooth = (cur, target, rate) => cur + (target - cur) * (1 - Math.exp(-dt * rate));
+    r.effort = smooth(r.effort, hold ? 1 : 0, 8);
+    r.pull = smooth(r.pull, runNow ? 1 : 0, 6);
+
+    // шаги вдоль пирса: подматываем — шагаем назад, рыба тянет — тянет вперёд
+    const prevOffset = r.offsetX;
+    if (r.effort > 0.25) r.offsetX -= dt * 5.5 * r.effort;
+    if (r.pull > 0.25 && !hold) r.offsetX += dt * 4.0 * r.pull;
+    r.offsetX += (0 - r.offsetX) * dt * 0.15;
+    r.offsetX = Math.max(-24, Math.min(6, r.offsetX));
+    const moving = Math.abs(r.offsetX - prevOffset) > dt * 0.5 || r.effort > 0.3 || r.pull > 0.3;
+    r.stepAmp = smooth(r.stepAmp, moving ? 1 : 0.15, 6);
+    r.phase += dt * (2.5 + 4.5 * Math.max(r.effort, r.pull * 0.7)) * (r.stepAmp > 0.2 ? 1 : 0.2);
+  }
+
+  const pose = {
+    offsetX: r.offsetX,
+    hipDrop: 1.8 * r.effort + 1.0 * r.pull,
+    lean0: -7.5 * r.effort + 4.5 * r.pull,
+    bend1: -2.2 * r.effort + 2.0 * r.pull,
+    bend2: -1.4 * r.effort + 1.5 * r.pull,
+    headTilt: 2.2 * r.effort - 1.8 * r.pull,
+    armR: -8 * r.effort + 5 * r.pull,
+    elbowR: -14 * r.effort + 10 * r.pull + 5 * r.tension,
+    armL: -6 * r.effort + 4 * r.pull,
+    elbowL: -12 * r.effort + 8 * r.pull,
+    rod: 6 + 12 * r.tension + 6 * r.pull - 6 * r.effort,
+    phase: r.phase,
+    stepAmp: r.stepAmp
+  };
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigTip = built.tipScreen;
+  r.matrices = built.matrices;
+
+  // поплавок приближается к пирсу по мере вываживания
+  if (b) {
+    const nearX = C.scene.pierRightX + 72;
+    const runActive = r.fishRun > 0;
+    const wig = runActive ? Math.sin(game.time * 9) * 26 * r.runPower * r.pull : Math.sin(game.time * 2.2) * 4;
+    b.x = r.landedX + (nearX - r.landedX) * r.progress + wig;
+    b.y = C.scene.bobberY + Math.sin(game.time * 3) * 2.5 + (runActive ? Math.sin(game.time * 22) * 3 + 2 : 0);
+  }
 }
 
 // ---------- ОТРИСОВКА ----------
@@ -1062,48 +1303,117 @@ function drawBobber() {
   }
 }
 
+function drawRigPart(matrix, key) {
+  const img = rigImgs[key], part = C.fisherman.rigParts[key];
+  if (!img || !img.naturalWidth || !part) return;
+  const f = C.fisherman, s = f.scale;
+  const dx = f.x - f.fullSheet.anchorX * s;
+  const dy = f.bottomY - f.fullSheet.anchorY * s;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(dx + 96 * s, dy + 56 * s);
+  ctx.scale(s, s);
+  ctx.transform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, part.x, part.y, part.w, part.h);
+  ctx.restore();
+}
+
+function drawRigFisherman() {
+  if (!game.rigPose || !game.reel || !game.reel.matrices) return false;
+  const M = game.reel.matrices;
+  drawRigPart(M.bootL, "boot"); drawRigPart(M.shinL, "shin"); drawRigPart(M.thighL, "thigh");
+  drawRigPart(M.bootR, "boot"); drawRigPart(M.shinR, "shin"); drawRigPart(M.thighR, "thigh");
+  drawRigPart(M.backLow, "backLow");
+  drawRigPart(M.backMid, "backMid");
+  drawRigPart(M.backTop, "backTop");
+  drawRigPart(M.head, "head");
+  drawRigPart(M.lUpper, "lUpper"); drawRigPart(M.lLower, "lLower");
+  drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
+  drawRigPart(M.rod, "rod");
+  return true;
+}
+
 function drawReelBar() {
   if (game.state !== "reel") return;
+  const f = C.fishing;
   const r = game.reel;
-  const barW = 560;
-  const barH = 30;
-  const x = (W - barW) / 2;
-  const y = H - 96;
+  const w = 640, h = 146;
+  const x = (W - w) / 2, y = H - h - 20;
+  const bx = x + 24, bw = w - 48;
 
-  // подложка
-  ctx.fillStyle = "rgba(12, 20, 30, 0.72)";
-  roundRect(x - 16, y - 46, barW + 32, barH + 70, 14);
+  ctx.fillStyle = "rgba(12, 20, 30, 0.78)";
+  roundRect(x, y, w, h, 16);
   ctx.fill();
 
-  // шкала
-  ctx.fillStyle = "#22384d";
-  roundRect(x, y, barW, barH, 8);
-  ctx.fill();
-
-  // зелёная зона
-  const zone = C.fishing.reelZoneSize;
-  const zx = x + (r.zoneCenter - zone / 2) * barW;
-  ctx.fillStyle = "#5fd17a";
-  roundRect(zx, y, zone * barW, barH, 8);
-  ctx.fill();
-
-  // бегунок
-  const px = x + r.pointer * barW;
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(px - 3, y - 8, 6, barH + 16);
-
-  // таймер
-  ctx.fillStyle = "#22384d";
-  roundRect(x, y + barH + 8, barW, 6, 3);
-  ctx.fill();
-  ctx.fillStyle = "#ffcf5a";
-  roundRect(x, y + barH + 8, barW * Math.max(0, r.left / C.fishing.reelTime), 6, 3);
-  ctx.fill();
-
-  ctx.fillStyle = "#ffffff";
+  const runActive = r.fishRun > 0;
+  ctx.textAlign = "left";
   ctx.font = "bold 20px Segoe UI, Arial";
+  ctx.fillStyle = "#ffffff";
+  ctx.fillText("Натяжение лески", bx, y + 30);
+
+  let status = game.holding ? "ПОДМАТЫВАЕШЬ…" : "ЛЕСКА ОСЛАБЛЕНА";
+  let statusColor = game.holding ? "#b8f28b" : "#ffd08a";
+  if (runActive) {
+    status = game.holding ? "РЫБА ТЯНЕТ — ОТПУСТИ!" : "РЫБА ТЯНЕТ…";
+    statusColor = "#ff8f7a";
+  }
+  ctx.textAlign = "right";
+  ctx.font = "bold 16px Segoe UI, Arial";
+  ctx.fillStyle = statusColor;
+  ctx.fillText(status, bx + bw, y + 29);
+
+  // полоса натяжения
+  const by = y + 40, bh = 20;
+  const grad = ctx.createLinearGradient(bx, 0, bx + bw, 0);
+  grad.addColorStop(0, "#2f5f8a");
+  grad.addColorStop(0.16, "#4f9a5d");
+  grad.addColorStop(0.62, "#5fd17a");
+  grad.addColorStop(0.8, "#ffd05a");
+  grad.addColorStop(0.9, "#ff7a4a");
+  grad.addColorStop(1, "#e33b2e");
+  ctx.fillStyle = grad;
+  roundRect(bx, by, bw, bh, 8);
+  ctx.fill();
+
+  const t = Math.max(0, Math.min(1, r.tension));
+  const mx = bx + t * bw;
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(mx - 3, by - 6, 6, bh + 12);
+  ctx.beginPath();
+  ctx.moveTo(mx - 8, by - 12);
+  ctx.lineTo(mx + 8, by - 12);
+  ctx.lineTo(mx, by - 2);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.font = "13px Segoe UI, Arial";
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.textAlign = "left";
+  ctx.fillText("слабо", bx, y + 78);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "rgba(255, 130, 110, 0.95)";
+  ctx.fillText("рвётся", bx + bw, y + 78);
+
   ctx.textAlign = "center";
-  ctx.fillText("ПРОБЕЛ / КЛИК — когда бегунок в зелёной зоне", W / 2, y - 16);
+  ctx.font = "15px Segoe UI, Arial";
+  ctx.fillStyle = "rgba(255,255,255,0.88)";
+  ctx.fillText("Держи ПРОБЕЛ / ЛКМ — подматывай · отпусти — ослабь леску", W / 2, y + 100);
+
+  ctx.textAlign = "left";
+  ctx.font = "13px Segoe UI, Arial";
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.fillText("До берега", bx, y + 124);
+  ctx.textAlign = "right";
+  ctx.fillText(`Силы рыбы: ${Math.round(r.stamina * 100)}%`, bx + bw, y + 124);
+
+  const py = y + 130, ph = 10;
+  ctx.fillStyle = "#1c3348";
+  roundRect(bx, py, bw, ph, 5);
+  ctx.fill();
+  ctx.fillStyle = "#57c7ff";
+  roundRect(bx, py, Math.max(5, bw * r.progress), ph, 5);
+  ctx.fill();
 }
 
 function drawHud() {
@@ -1187,7 +1497,10 @@ function render() {
   drawBonuses();
   drawPier();
 
-  if (fullSheetReady) {
+  if (game.state === "reel" && rigReady() && game.rigPose) {
+    drawRigFisherman();
+    drawLineAndBobber();
+  } else if (fullSheetReady) {
     // при забросе леска рисуется ЗА рыбаком: появляется из-за него и идёт по дуге над ним в воду
     if (game.state === "casting") {
       drawLineAndBobber();
@@ -1233,12 +1546,21 @@ function loop(now) {
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space") {
     e.preventDefault();
-    if (!e.repeat) handleAction();
+    if (e.repeat) return;
+    if (game.state === "reel") game.holding = true;
+    else handleAction();
   }
+});
+window.addEventListener("keyup", (e) => {
+  if (e.code === "Space") game.holding = false;
 });
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
-  handleAction();
+  if (game.state === "reel") game.holding = true;
+  else handleAction();
 });
+window.addEventListener("pointerup", () => { game.holding = false; });
+window.addEventListener("pointercancel", () => { game.holding = false; });
+window.addEventListener("blur", () => { game.holding = false; });
 
 requestAnimationFrame(loop);
