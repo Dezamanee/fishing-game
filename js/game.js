@@ -156,7 +156,7 @@ const game = {
   waitFor: 2,
   biteLeft: 0,
   reel: null,           // активная мини-игра вываживания (создаётся в startReel)
-  zoneKeys: { left: false, right: false }, // стрелки/A,D для белой зоны мини-игры
+  zoneHold: false,      // зажата ли кнопка (ЛКМ/ПРОБЕЛ) — белая зона едет вправо
   intro: { offsetX: C.fishing.introStartX, phase: 0 }, // выход рыбака на пирс при старте
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
@@ -328,14 +328,12 @@ function cast() {
 
 function startReel() {
   const f = C.fishing;
-  game.zoneKeys.left = false;
-  game.zoneKeys.right = false;
+  game.zoneHold = false;
   game.reel = {
     fish: pickFish(),
     progress: f.progressStart,
     zoneX: 0,
-    zoneTargetX: 0,
-    fishX: 0,
+    fishX: rand(0.35, 0.65),
     fishVX: rand(f.fishSpeedMin, f.fishSpeedMax) * (Math.random() < 0.5 ? -1 : 1),
     fishFace: 1,
     turnIn: rand(0.35, 0.8),
@@ -376,8 +374,7 @@ function finishReel(success, reason) {
     game.standX = r.offsetX * C.fisherman.scale;
   }
   game.bobber = null;
-  game.zoneKeys.left = false;
-  game.zoneKeys.right = false;
+  game.zoneHold = false;
   game.rigPose = null;
   game.rigTip = null;
   setState("result");
@@ -671,28 +668,30 @@ function updateIntro(dt) {
   game.rigTip = built.tipScreen;
 }
 
-// Геометрия мини-игры «рыбка в белой зоне» (посередине экрана)
+// Геометрия мини-игры «рыбка в белой зоне» (панель в нижней части экрана)
 const FISHZONE = {
   panelW: 640,
-  panelH: 220,
-  panelY: 80,
-  zoneW: 92,
-  zoneH: 78,
-  fishW: 64,
-  fishH: 38
+  panelH: 160,
+  bottomMargin: 14,
+  zoneW: 84,
+  zoneH: 46,
+  fishW: 56,
+  fishH: 32
 };
 
 function fishField() {
   const x = (W - FISHZONE.panelW) / 2;
-  const y = FISHZONE.panelY;
-  const innerX0 = x + 54;
-  const innerX1 = x + FISHZONE.panelW - 54;
-  const laneY = y + 124;
+  const y = H - FISHZONE.panelH - FISHZONE.bottomMargin;
+  const bx = x + 24, bw = FISHZONE.panelW - 48;
+  const laneX = bx, laneW = bw;
+  const laneY = y + 46, laneH = 56;
   return {
     x, y, w: FISHZONE.panelW, h: FISHZONE.panelH,
-    innerX0, innerX1, laneY,
-    laneCX: (innerX0 + innerX1) / 2,
-    laneHalf: (innerX1 - innerX0) / 2
+    bx, bw,
+    laneX, laneW, laneY, laneH,
+    laneCY: laneY + laneH / 2,
+    zoneRange: Math.max(1, laneW - FISHZONE.zoneW),
+    fishRange: Math.max(1, laneW - FISHZONE.fishW)
   };
 }
 
@@ -703,15 +702,13 @@ function updateReelGame(dt) {
   if (!r) return;
 
   const field = fishField();
-  const zoneLimit = Math.max(0, field.laneHalf - FISHZONE.zoneW / 2);
-  const fishLimit = Math.max(0, field.laneHalf - FISHZONE.fishW / 2);
 
   if (dt > 0) {
-    // белая зона: мышь (pointermove) или A/D, стрелки
-    const keyDir = (game.zoneKeys.right ? 1 : 0) - (game.zoneKeys.left ? 1 : 0);
-    if (keyDir !== 0) r.zoneTargetX += keyDir * 560 * dt;
-    r.zoneTargetX = Math.max(-zoneLimit, Math.min(zoneLimit, r.zoneTargetX));
-    r.zoneX += (r.zoneTargetX - r.zoneX) * (1 - Math.exp(-dt * f.zoneFollowSpeed));
+    // белая зона: держишь ЛКМ/ПРОБЕЛ — едет вправо, отпустил — сама едет влево
+    const rightSpeed = 430, leftSpeed = 360; // px/с по дорожке
+    if (game.zoneHold) r.zoneX += (rightSpeed / field.zoneRange) * dt;
+    else r.zoneX -= (leftSpeed / field.zoneRange) * dt;
+    r.zoneX = Math.max(0, Math.min(1, r.zoneX));
 
     // рыбка случайно плавает влево и вправо
     r.turnIn -= dt;
@@ -721,21 +718,23 @@ function updateReelGame(dt) {
       const pause = Math.random() < 0.18;
       r.fishVX = pause ? 0 : dir * rand(f.fishSpeedMin, f.fishSpeedMax);
     }
-    r.fishX += r.fishVX * dt;
-    if (r.fishX <= -fishLimit) {
-      r.fishX = -fishLimit;
+    r.fishX += (r.fishVX / field.fishRange) * dt;
+    if (r.fishX <= 0) {
+      r.fishX = 0;
       r.fishVX = Math.abs(r.fishVX) || rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
       r.turnIn = Math.max(r.turnIn, 0.15);
     }
-    if (r.fishX >= fishLimit) {
-      r.fishX = fishLimit;
+    if (r.fishX >= 1) {
+      r.fishX = 1;
       r.fishVX = -Math.abs(r.fishVX) || -rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
       r.turnIn = Math.max(r.turnIn, 0.15);
     }
     if (Math.abs(r.fishVX) > 1) r.fishFace = r.fishVX > 0 ? 1 : -1;
 
-    // прогресс: в белой зоне растёт, вне её — падает
-    r.inside = Math.abs(r.fishX - r.zoneX) <= FISHZONE.zoneW / 2 - 4;
+    // прогресс: рыбка в белой зоне — растёт, вне её — падает
+    const zoneC = field.laneX + FISHZONE.zoneW / 2 + r.zoneX * field.zoneRange;
+    const fishC = field.laneX + FISHZONE.fishW / 2 + r.fishX * field.fishRange;
+    r.inside = Math.abs(fishC - zoneC) <= FISHZONE.zoneW / 2 - 4;
     if (r.inside) r.progress += f.catchRate * dt;
     else r.progress -= f.loseRate * dt;
     r.progress = Math.max(0, Math.min(1, r.progress));
@@ -1496,56 +1495,65 @@ function drawFishMinigame() {
   const r = game.reel;
   const field = fishField();
   const x = field.x, y = field.y, w = field.w, h = field.h;
+  const bx = field.bx, bw = field.bw;
 
-  ctx.fillStyle = "rgba(12, 20, 30, 0.72)";
+  // подложка внизу экрана — как у прежней шкалы вываживания
+  ctx.fillStyle = "rgba(12, 20, 30, 0.78)";
   roundRect(x, y, w, h, 16);
   ctx.fill();
 
-  ctx.textAlign = "center";
-  ctx.font = "bold 21px Segoe UI, Arial";
+  ctx.textAlign = "left";
+  ctx.font = "bold 20px Segoe UI, Arial";
   ctx.fillStyle = "#ffffff";
-  ctx.fillText("Держи рыбку в белой зоне", W / 2, y + 34);
+  ctx.fillText("Держи рыбку в белой зоне", bx, y + 30);
 
-  ctx.font = "14px Segoe UI, Arial";
-  ctx.fillStyle = "rgba(255,255,255,0.65)";
-  ctx.fillText("Управляй белой зоной мышью или клавишами A / D / ← →", W / 2, y + 56);
+  ctx.textAlign = "right";
+  ctx.font = "bold 16px Segoe UI, Arial";
+  ctx.fillStyle = r.inside ? "#b8f28b" : "#ffd08a";
+  ctx.fillText(r.inside ? "В ЗОНЕ" : "ВНЕ ЗОНЫ", bx + bw, y + 29);
 
-  // дорожка
-  ctx.fillStyle = "rgba(30, 60, 85, 0.55)";
-  roundRect(field.innerX0 - 10, field.laneY - 46, field.innerX1 - field.innerX0 + 20, 92, 12);
+  // длинный прямоугольник-дорожка
+  ctx.fillStyle = "#152b3d";
+  roundRect(field.laneX, field.laneY, field.laneW, field.laneH, 10);
   ctx.fill();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.lineWidth = 2;
+  roundRect(field.laneX, field.laneY, field.laneW, field.laneH, 10);
+  ctx.stroke();
 
-  // белая зона, которую надо держать под рыбкой
-  const zx = field.laneCX + r.zoneX;
+  // белая зона
+  const zx = field.laneX + FISHZONE.zoneW / 2 + r.zoneX * field.zoneRange;
   ctx.save();
   ctx.shadowColor = r.inside ? "rgba(184, 242, 139, 0.9)" : "rgba(255, 255, 255, 0.25)";
-  ctx.shadowBlur = 14;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
-  roundRect(zx - FISHZONE.zoneW / 2, field.laneY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 10);
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+  roundRect(zx - FISHZONE.zoneW / 2, field.laneCY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 8);
   ctx.fill();
   ctx.restore();
 
   // рыбка
-  const fx = field.laneCX + r.fishX;
+  const fx = field.laneX + FISHZONE.fishW / 2 + r.fishX * field.fishRange;
   drawFishIcon(
-    fx, field.laneY, FISHZONE.fishW, FISHZONE.fishH,
+    fx, field.laneCY, FISHZONE.fishW, FISHZONE.fishH,
     r.fish ? r.fish.color : "#7fa33a",
     r.fishFace, 0, Math.sin(game.time * 4) * 2
   );
 
-  // прогресс поимки
-  const pbX = x + 80, pbW = w - 160, pbY = y + 190, pbH = 12;
+  // подсказка и прогресс поимки
   ctx.textAlign = "left";
   ctx.font = "13px Segoe UI, Arial";
-  ctx.fillStyle = "rgba(255,255,255,0.8)";
-  ctx.fillText("Прогресс поимки", pbX, pbY - 7);
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.fillText("Зажми ЛКМ — зона едет вправо · отпусти — сама влево", bx, y + 117);
   ctx.textAlign = "right";
-  ctx.fillText(`${Math.round(r.progress * 100)}%`, pbX + pbW, pbY - 7);
+  ctx.fillStyle = "rgba(255,255,255,0.85)";
+  ctx.fillText(`Прогресс: ${Math.round(r.progress * 100)}%`, bx + bw, y + 117);
+
+  const pbY = y + 124, pbH = 12;
   ctx.fillStyle = "#1c3348";
-  roundRect(pbX, pbY, pbW, pbH, 6);
+  roundRect(bx, pbY, bw, pbH, 6);
   ctx.fill();
   ctx.fillStyle = r.inside ? "#5fd17a" : "#57c7ff";
-  roundRect(pbX, pbY, Math.max(6, pbW * r.progress), pbH, 6);
+  roundRect(bx, pbY, Math.max(6, bw * r.progress), pbH, 6);
   ctx.fill();
 }
 
@@ -1704,46 +1712,24 @@ function loop(now) {
 }
 
 // ---------- ВВОД ----------
-function pointerToLogicalX(e) {
-  const rect = canvas.getBoundingClientRect();
-  if (!rect.width) return W / 2;
-  return (e.clientX - rect.left) / rect.width * W;
-}
-
-function aimZoneAtPointer(e) {
-  if (!game.reel) return;
-  const field = fishField();
-  const zoneLimit = Math.max(0, field.laneHalf - FISHZONE.zoneW / 2);
-  const rel = pointerToLogicalX(e) - field.laneCX;
-  game.reel.zoneTargetX = Math.max(-zoneLimit, Math.min(zoneLimit, rel));
-}
-
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space") {
     e.preventDefault();
-    if (!e.repeat) handleAction();
-    return;
-  }
-  if (game.state === "reel") {
-    if (e.code === "ArrowLeft" || e.code === "KeyA") game.zoneKeys.left = true;
-    if (e.code === "ArrowRight" || e.code === "KeyD") game.zoneKeys.right = true;
+    if (e.repeat) return;
+    if (game.state === "reel") game.zoneHold = true;
+    else handleAction();
   }
 });
 window.addEventListener("keyup", (e) => {
-  if (e.code === "ArrowLeft" || e.code === "KeyA") game.zoneKeys.left = false;
-  if (e.code === "ArrowRight" || e.code === "KeyD") game.zoneKeys.right = false;
-});
-canvas.addEventListener("pointermove", (e) => {
-  if (game.state === "reel") aimZoneAtPointer(e);
+  if (e.code === "Space") game.zoneHold = false;
 });
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
-  if (game.state === "reel") aimZoneAtPointer(e);
+  if (game.state === "reel") game.zoneHold = true;
   else handleAction();
 });
-window.addEventListener("blur", () => {
-  game.zoneKeys.left = false;
-  game.zoneKeys.right = false;
-});
+window.addEventListener("pointerup", () => { game.zoneHold = false; });
+window.addEventListener("pointercancel", () => { game.zoneHold = false; });
+window.addEventListener("blur", () => { game.zoneHold = false; });
 
 requestAnimationFrame(loop);
