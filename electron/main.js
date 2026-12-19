@@ -1,7 +1,13 @@
-const { app, BrowserWindow, Menu } = require("electron");
+const { app, BrowserWindow, Menu, Notification } = require("electron");
 const path = require("path");
+const { startAutoUpdater, getActiveGameDir } = require("./updater");
+
+const FALLBACK_DIR = path.join(__dirname, "..");
+const REPO = "Dezamanee/fishing-game";
+const BRANCH = "main";
 
 function createWindow() {
+  const userDataDir = app.getPath("userData");
   const win = new BrowserWindow({
     width: 1280,
     height: 720,
@@ -11,7 +17,7 @@ function createWindow() {
     backgroundColor: "#10151c",
     title: "Рыбалка",
     autoHideMenuBar: true,
-    icon: path.join(__dirname, "..", "assets", "icon.png"),
+    icon: path.join(FALLBACK_DIR, "assets", "icon.png"),
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -20,7 +26,26 @@ function createWindow() {
   });
 
   win.setMenuBarVisibility(false);
-  win.loadFile(path.join(__dirname, "..", "index.html"));
+  const gameDir = getActiveGameDir(userDataDir, FALLBACK_DIR);
+  win.loadFile(path.join(gameDir, "index.html"));
+
+  // Автообновление: проверка при запуске и раз в 10 минут,
+  // при новом коммите в GitHub файлы игры скачиваются и окно перезагружается.
+  startAutoUpdater({
+    win,
+    userDataDir,
+    fallbackDir: FALLBACK_DIR,
+    repo: REPO,
+    branch: BRANCH,
+    onUpdated: (res) => {
+      if (Notification.isSupported()) {
+        new Notification({
+          title: "Рыбалка",
+          body: `Игра обновлена до последнего коммита (${res.sha.slice(0, 7)})`
+        }).show();
+      }
+    }
+  });
 }
 
 Menu.setApplicationMenu(null);
