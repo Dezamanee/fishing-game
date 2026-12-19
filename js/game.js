@@ -522,36 +522,328 @@ function drawCloud(x, y, scale) {
 }
 
 function drawPier() {
-  const top = C.fisherman.bottomY;
-  const bottom = top + C.scene.pierHeight;
-  const right = C.scene.pierRightX;
+  ctx.save();
+  const top = C.fisherman.bottomY;       // уровень ног рыбака
+  const right = C.scene.pierRightX;      // правый край пирса
+  const deckTop = top - 10;              // дальний край настила
+  const deckBot = top + 2;               // передний край настила
+  const waterLine = top + 24;            // кромка воды у пирса
+  const plankStep = 46;
+  const pal = {
+    light: C.colors.pierLight || "#c08a55",
+    mid: C.colors.pierMid || "#a97645",
+    dark: C.colors.pierDark || "#7a5430",
+    deep: C.colors.pierShadow || "#4b321c",
+    rope: C.colors.rope || "#d6b077",
+    ropeDark: C.colors.ropeDark || "#8f6a3c",
+    metal: C.colors.lanternMetal || "#3d424b",
+    glass: C.colors.lanternGlass || "#ffe9a8",
+    buoy: C.colors.buoyRed || "#de4b3a"
+  };
 
-  // тень на воде под пирсом
-  ctx.fillStyle = "rgba(0, 0, 0, 0.18)";
-  ctx.fillRect(0, bottom, right + 8, 10);
+  // --- мягкая тень пирса на воде ---
+  const shadowGrad = ctx.createLinearGradient(0, waterLine, 0, waterLine + 70);
+  shadowGrad.addColorStop(0, "rgba(8, 28, 45, 0.35)");
+  shadowGrad.addColorStop(1, "rgba(8, 28, 45, 0)");
+  ctx.fillStyle = shadowGrad;
+  ctx.fillRect(0, waterLine, right + 14, 70);
 
-  // боковая часть
-  ctx.fillStyle = C.colors.pierSide;
-  ctx.fillRect(0, top, right, C.scene.pierHeight);
-
-  // настил
-  ctx.fillStyle = C.colors.pierTop;
-  ctx.fillRect(0, top - 8, right, 10);
-
-  // доски
-  ctx.strokeStyle = "rgba(0, 0, 0, 0.22)";
-  ctx.lineWidth = 2;
-  for (let x = 60; x < right; x += 60) {
+  // --- сваи, уходящие в воду, и их отражения ---
+  const piles = [
+    { x: 28, w: 18 },
+    { x: 168, w: 17 },
+    { x: 308, w: 17 },
+    { x: 430, w: 20 }
+  ];
+  for (const p of piles) {
+    const pileTop = deckBot + 2;
+    const refTop = pileTop + 44;
+    // отражение в воде (волнистое, растворяется книзу)
+    const refGrad = ctx.createLinearGradient(0, refTop, 0, refTop + 74);
+    refGrad.addColorStop(0, "rgba(30, 24, 18, 0.38)");
+    refGrad.addColorStop(1, "rgba(30, 24, 18, 0)");
+    ctx.fillStyle = refGrad;
     ctx.beginPath();
-    ctx.moveTo(x, top - 8);
-    ctx.lineTo(x, bottom);
+    for (let i = 0; i <= 8; i++) {
+      const yy = refTop + (i / 8) * 74;
+      const wob = Math.sin(game.time * 2.1 + i * 0.9 + p.x * 0.05) * (2 + i * 0.5);
+      const xx = p.x - p.w / 2 + wob;
+      if (i === 0) ctx.moveTo(xx, yy); else ctx.lineTo(xx, yy);
+    }
+    for (let i = 8; i >= 0; i--) {
+      const yy = refTop + (i / 8) * 74;
+      const wob = Math.sin(game.time * 2.1 + i * 0.9 + p.x * 0.05 + 1.3) * (2 + i * 0.5);
+      const xx = p.x + p.w / 2 + wob;
+      ctx.lineTo(xx, yy);
+    }
+    ctx.closePath();
+    ctx.fill();
+
+    // сама свая
+    const pg = ctx.createLinearGradient(p.x - p.w / 2, 0, p.x + p.w / 2, 0);
+    pg.addColorStop(0, pal.dark);
+    pg.addColorStop(0.45, pal.mid);
+    pg.addColorStop(1, pal.deep);
+    ctx.fillStyle = pg;
+    ctx.fillRect(p.x - p.w / 2, pileTop, p.w, 44);
+    // затемнение у воды
+    const wg = ctx.createLinearGradient(0, pileTop + 22, 0, pileTop + 44);
+    wg.addColorStop(0, "rgba(10, 35, 55, 0)");
+    wg.addColorStop(1, "rgba(10, 35, 55, 0.55)");
+    ctx.fillStyle = wg;
+    ctx.fillRect(p.x - p.w / 2, pileTop + 22, p.w, 22);
+    // блик по левому краю и трещинки
+    ctx.fillStyle = "rgba(255, 225, 180, 0.22)";
+    ctx.fillRect(p.x - p.w / 2 + 2, pileTop + 2, 2, 38);
+    ctx.fillStyle = "rgba(40, 25, 12, 0.35)";
+    ctx.fillRect(p.x - 2, pileTop + 8, 1.5, 16);
+    ctx.fillRect(p.x + 3, pileTop + 20, 1.5, 18);
+    // колечко на воде у сваи
+    const bob = Math.sin(game.time * 2.6 + p.x * 0.07) * 1.5;
+    ctx.strokeStyle = "rgba(225, 245, 255, 0.5)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(p.x, refTop - 2 + bob, p.w / 2 + 7, 3.5, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // сваи
-  ctx.fillStyle = C.colors.pierSide;
-  ctx.fillRect(right - 30, bottom, 16, 42);
-  ctx.fillRect(60, bottom, 16, 42);
+  // --- диагональные подкосы между сваями ---
+  ctx.lineCap = "round";
+  ctx.strokeStyle = pal.deep;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(46, deckBot + 6); ctx.lineTo(168, deckBot + 38);
+  ctx.moveTo(168, deckBot + 6); ctx.lineTo(308, deckBot + 38);
+  ctx.moveTo(308, deckBot + 6); ctx.lineTo(430, deckBot + 38);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255, 220, 170, 0.14)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(46, deckBot + 4); ctx.lineTo(168, deckBot + 36);
+  ctx.moveTo(168, deckBot + 4); ctx.lineTo(308, deckBot + 36);
+  ctx.moveTo(308, deckBot + 4); ctx.lineTo(430, deckBot + 36);
+  ctx.stroke();
+  ctx.lineCap = "butt";
+
+  // --- передняя балка (торец настила) ---
+  const beam = ctx.createLinearGradient(0, deckBot, 0, deckBot + 14);
+  beam.addColorStop(0, pal.dark);
+  beam.addColorStop(0.5, pal.mid);
+  beam.addColorStop(1, pal.deep);
+  ctx.fillStyle = beam;
+  ctx.fillRect(0, deckBot, right, 14);
+  ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+  ctx.fillRect(0, deckBot, right, 2);
+  ctx.fillStyle = "rgba(255, 225, 180, 0.12)";
+  ctx.fillRect(0, deckBot + 2, right, 1.5);
+  for (let i = 0, x = 0; x < right; i++, x += plankStep) {
+    const w = Math.min(plankStep, right - x);
+    const seed = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1;
+    ctx.fillStyle = seed > 0.5 ? "rgba(0,0,0,0.08)" : "rgba(255,235,200,0.05)";
+    ctx.fillRect(x, deckBot, w, 14);
+    ctx.fillStyle = "rgba(28, 16, 8, 0.55)";
+    ctx.fillRect(Math.round(x) - 1, deckBot, 2, 14);
+    ctx.fillStyle = "rgba(35, 22, 12, 0.65)";
+    ctx.fillRect(Math.round(x) + 7, deckBot + 4, 2, 2);
+    ctx.fillRect(Math.round(x) + w - 9, deckBot + 4, 2, 2);
+  }
+
+  // --- настил сверху: отдельные доски с текстурой ---
+  for (let i = 0, x = 0; x < right; i++, x += plankStep) {
+    const w = Math.min(plankStep, right - x);
+    const seed = Math.abs(Math.sin(i * 12.9898 + 4.1) * 43758.5453) % 1;
+    const seed2 = Math.abs(Math.sin(i * 78.233 + 1.7) * 12543.123) % 1;
+    ctx.fillStyle = seed > 0.66 ? pal.light : (seed > 0.33 ? pal.mid : pal.dark);
+    ctx.fillRect(x, deckTop, w, deckBot - deckTop);
+    const dg = ctx.createLinearGradient(0, deckTop, 0, deckBot);
+    dg.addColorStop(0, "rgba(255, 235, 200, 0.18)");
+    dg.addColorStop(0.45, "rgba(255, 235, 200, 0)");
+    dg.addColorStop(1, "rgba(30, 18, 8, 0.22)");
+    ctx.fillStyle = dg;
+    ctx.fillRect(x, deckTop, w, deckBot - deckTop);
+    ctx.fillStyle = "rgba(30, 18, 9, 0.6)";
+    ctx.fillRect(Math.round(x) - 1, deckTop, 2, deckBot - deckTop);
+    if (i > 0) {
+      ctx.fillStyle = "rgba(255, 232, 190, 0.35)";
+      ctx.fillRect(Math.round(x) + 1, deckTop + 1, 1.5, deckBot - deckTop - 2);
+    }
+    ctx.fillStyle = "rgba(50, 30, 14, 0.22)";
+    ctx.fillRect(x + 5, deckTop + 3 + Math.floor(seed2 * 4), w - 12, 1);
+    if (seed > 0.4) ctx.fillRect(x + 10, deckTop + 7 + Math.floor(seed * 3), w - 22, 1);
+    if (seed2 > 0.72) {
+      ctx.fillStyle = "rgba(55, 33, 15, 0.5)";
+      ctx.beginPath();
+      ctx.ellipse(x + w * 0.55, deckTop + 6, 2.5, 1.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(40, 25, 12, 0.5)";
+    ctx.fillRect(Math.round(x) + 6, deckTop + 3, 2, 2);
+    ctx.fillRect(Math.round(x) + w - 9, deckTop + 3, 2, 2);
+  }
+  ctx.fillStyle = "rgba(255, 240, 205, 0.35)";
+  ctx.fillRect(0, deckTop, right, 1.5);
+  ctx.fillStyle = "rgba(20, 12, 6, 0.55)";
+  ctx.fillRect(0, deckBot - 1.5, right, 2);
+
+  // --- низкий бортик у дальнего края настила ---
+  ctx.fillStyle = pal.deep;
+  ctx.fillRect(0, deckTop - 3, right, 4);
+  ctx.fillStyle = "rgba(255, 225, 180, 0.2)";
+  ctx.fillRect(0, deckTop - 3, right, 1.2);
+
+  // --- кнехт с намотанным канатом ---
+  const drawBollard = (bx) => {
+    const bw = 14, bh = 30;
+    ctx.fillStyle = "rgba(0,0,0,0.16)";
+    ctx.beginPath();
+    ctx.ellipse(bx + 3, deckTop + 2, bw / 2 + 4, 3, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const g = ctx.createLinearGradient(bx - bw / 2, 0, bx + bw / 2, 0);
+    g.addColorStop(0, pal.dark);
+    g.addColorStop(0.5, pal.mid);
+    g.addColorStop(1, pal.deep);
+    ctx.fillStyle = g;
+    ctx.fillRect(bx - bw / 2, deckTop - bh, bw, bh + 2);
+    ctx.fillStyle = pal.dark;
+    roundRect(bx - bw / 2 - 2, deckTop - bh - 4, bw + 4, 6, 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255, 230, 190, 0.25)";
+    ctx.fillRect(bx - bw / 2, deckTop - bh - 2, bw - 2, 1.5);
+    ctx.strokeStyle = pal.rope;
+    ctx.lineWidth = 2.4;
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      ctx.ellipse(bx, deckTop - bh + 10 + k * 4.5, bw / 2 + 1.5, 2.4, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = "rgba(70, 45, 20, 0.5)";
+    ctx.lineWidth = 1;
+    for (let k = 0; k < 3; k++) {
+      ctx.beginPath();
+      ctx.ellipse(bx, deckTop - bh + 11.5 + k * 4.5, bw / 2 + 1, 1, 0, 0, Math.PI);
+      ctx.stroke();
+    }
+  };
+  drawBollard(410);
+
+  // --- фонарный столб у края пристани ---
+  const lx = 448;
+  const lampBase = deckTop;
+  const lampTop = lampBase - 118;
+  ctx.fillStyle = pal.metal;
+  ctx.fillRect(lx - 3, lampTop + 8, 6, lampBase - lampTop - 8);
+  ctx.fillStyle = "rgba(255,255,255,0.12)";
+  ctx.fillRect(lx - 3, lampTop + 8, 1.5, lampBase - lampTop - 8);
+  ctx.fillStyle = pal.metal;
+  ctx.fillRect(lx - 8, lampBase - 6, 16, 8);
+  ctx.strokeStyle = pal.metal;
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(lx, lampTop + 14);
+  ctx.quadraticCurveTo(lx + 16, lampTop + 4, lx + 12, lampTop - 6);
+  ctx.stroke();
+  const fx = lx + 12, fy = lampTop + 4;
+  const glow = ctx.createRadialGradient(fx, fy, 2, fx, fy, 36);
+  glow.addColorStop(0, "rgba(255, 232, 150, 0.30)");
+  glow.addColorStop(1, "rgba(255, 232, 150, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(fx, fy, 36, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = pal.metal;
+  ctx.fillRect(fx - 6, fy - 9, 12, 4);
+  ctx.fillRect(fx - 5, fy + 6, 10, 3);
+  ctx.fillStyle = pal.glass;
+  ctx.fillRect(fx - 4.5, fy - 5, 9, 11);
+  ctx.fillStyle = "rgba(255,255,255,0.5)";
+  ctx.fillRect(fx - 3, fy - 4, 2, 7);
+  ctx.strokeStyle = "rgba(60,50,40,0.6)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(fx, fy - 5);
+  ctx.lineTo(fx, fy + 6);
+  ctx.stroke();
+
+  // --- спасательный круг на столбе ---
+  const buoyX = lx, buoyY = lampBase - 64;
+  ctx.lineWidth = 6;
+  for (let s = 0; s < 4; s++) {
+    ctx.strokeStyle = s % 2 === 0 ? pal.buoy : "#f4f0e6";
+    ctx.beginPath();
+    ctx.arc(buoyX, buoyY, 16, s * Math.PI / 2 + 0.15, (s + 1) * Math.PI / 2 - 0.15);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(40, 30, 20, 0.35)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(buoyX, buoyY, 19.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(buoyX, buoyY, 12.5, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // --- ведро на настиле ---
+  const bucketX = 116, bucketTop = deckTop - 24, bucketBot = deckTop + 2;
+  ctx.fillStyle = "rgba(0,0,0,0.16)";
+  ctx.beginPath();
+  ctx.ellipse(bucketX + 4, bucketBot, 14, 3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const bucketGrad = ctx.createLinearGradient(bucketX - 14, 0, bucketX + 14, 0);
+  bucketGrad.addColorStop(0, "#6d4a2a");
+  bucketGrad.addColorStop(0.5, "#a97645");
+  bucketGrad.addColorStop(1, "#5a3c21");
+  ctx.fillStyle = bucketGrad;
+  ctx.beginPath();
+  ctx.moveTo(bucketX - 14, bucketTop);
+  ctx.lineTo(bucketX + 14, bucketTop);
+  ctx.lineTo(bucketX + 10, bucketBot);
+  ctx.lineTo(bucketX - 10, bucketBot);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(45, 45, 50, 0.75)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(bucketX - 13, bucketTop + 5); ctx.lineTo(bucketX + 13, bucketTop + 5);
+  ctx.moveTo(bucketX - 11, bucketTop + 18); ctx.lineTo(bucketX + 11, bucketTop + 18);
+  ctx.stroke();
+  ctx.strokeStyle = pal.metal;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(bucketX, bucketTop, 14, Math.PI, Math.PI * 2);
+  ctx.stroke();
+
+  // --- бухта каната на настиле ---
+  const rx = 212, ry = deckTop + 4;
+  ctx.strokeStyle = pal.ropeDark;
+  ctx.lineWidth = 4;
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath();
+    ctx.ellipse(rx + k * 1.2, ry - k * 2.2, 17 - k * 2, 5 - k * 0.6, -0.08, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = pal.rope;
+  ctx.lineWidth = 1.6;
+  for (let k = 0; k < 3; k++) {
+    ctx.beginPath();
+    ctx.ellipse(rx + k * 1.2, ry - k * 2.2 - 0.6, 16 - k * 2, 4.2 - k * 0.5, -0.08, 0, Math.PI * 1.6);
+    ctx.stroke();
+  }
+
+  // --- канат от кнехта к фонарному столбу ---
+  ctx.strokeStyle = pal.rope;
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(410, deckTop - 38);
+  ctx.quadraticCurveTo(430, deckTop - 14, lx, deckTop - 24);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(70, 45, 20, 0.45)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(410, deckTop - 36.5);
+  ctx.quadraticCurveTo(430, deckTop - 12.5, lx, deckTop - 22.5);
+  ctx.stroke();
+
+  ctx.restore();
 }
 
 // Слой тела без рук

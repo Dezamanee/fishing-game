@@ -187,6 +187,15 @@ const CONFIG = {
     waterBottom: "#1b4f78",
     shore: "#6b4f2e",
     pierTop: "#8a6238",
-    pierSide: "#5f4122"
+    pierSide: "#5f4122",
+    pierLight: "#c08a55",
+    pierMid: "#a97645",
+    pierDark: "#7a5430",
+    pierShadow: "#4b321c",
+    rope: "#d6b077",
+    ropeDark: "#8f6a3c",
+    lanternMetal: "#3d424b",
+    lanternGlass: "#ffe9a8",
+    buoyRed: "#de4b3a"
   }
 };
