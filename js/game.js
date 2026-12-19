@@ -334,7 +334,6 @@ function startReel() {
     progress: f.progressStart,
     zoneX: 0,
     zoneVel: 0,     // скорость белой зоны по дорожке, px/с
-    zonePause: 0,   // короткая пауза-торможение после отпускания кнопки, с
     fishX: rand(0.35, 0.65),
     fishVX: rand(f.fishSpeedMin, f.fishSpeedMax) * (Math.random() < 0.5 ? -1 : 1),
     fishFace: 1,
@@ -706,20 +705,13 @@ function updateReelGame(dt) {
   const field = fishField();
 
   if (dt > 0) {
-    // белая зона: держишь ЛКМ/ПРОБЕЛ — разгоняется вправо,
-    // отпустил — тормозит, на миг замирает и потом сама едет влево
+    // белая зона с инерцией: нажал — плавно разгоняется вправо,
+    // отпустил — не встаёт колом, а скользит с тормозным путём и едет влево
     const rightSpeed = 430, leftSpeed = 360; // px/с по дорожке
     if (game.zoneHold) {
-      r.zonePause = 0;
-      r.zoneVel = Math.min(rightSpeed, r.zoneVel + 4200 * dt);
-    } else if (r.zoneVel > 0) {
-      r.zoneVel = Math.max(0, r.zoneVel - 5200 * dt);
-      if (r.zoneVel === 0) r.zonePause = 0.1; // эффект торможения: короткая заморозка
-    } else if (r.zonePause > 0) {
-      r.zonePause -= dt;
-      if (r.zonePause < 0) r.zonePause = 0;
+      r.zoneVel = Math.min(rightSpeed, r.zoneVel + 2600 * dt); // разгон с инерцией
     } else {
-      r.zoneVel = Math.max(-leftSpeed, r.zoneVel - 1800 * dt);
+      r.zoneVel = Math.max(-leftSpeed, r.zoneVel - 900 * dt);  // плавное торможение и скольжение влево
     }
     r.zoneX += (r.zoneVel / field.zoneRange) * dt;
     if (r.zoneX <= 0) { r.zoneX = 0; if (r.zoneVel < 0) r.zoneVel = 0; }
