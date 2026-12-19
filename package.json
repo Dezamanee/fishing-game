@@ -1,0 +1,17 @@
+{
+  "name": "fishing-game",
+  "productName": "FishingGame",
+  "version": "1.0.0",
+  "description": "Рыбалка — 2D-игра про ловлю рыбы с пиксель-арт рыбаком",
+  "main": "electron/main.js",
+  "author": "Dezamanee",
+  "license": "MIT",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-packager . FishingGame --platform=win32 --arch=x64 --out=dist --overwrite --asar --icon=assets/icon.ico"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "electron": "^45.8.2"
+  }
+}
