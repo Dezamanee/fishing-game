@@ -844,31 +844,121 @@ function drawBackground() {
   ctx.closePath();
   ctx.fill();
 
-  // вода
-  const water = ctx.createLinearGradient(0, C.scene.waterY, 0, H);
-  water.addColorStop(0, C.colors.waterTop);
-  water.addColorStop(1, C.colors.waterBottom);
-  ctx.fillStyle = water;
-  ctx.fillRect(0, C.scene.waterY, W, H - C.scene.waterY);
+  // ---------- ВОДА ----------
+  const wy = C.scene.waterY;
+  const waterH = H - wy;
 
-  // волны
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
-  ctx.lineWidth = 2;
-  for (let row = 0; row < 5; row++) {
-    const y = C.scene.waterY + 26 + row * 28;
+  // базовый градиент: светло у горизонта, глубже к низу
+  const water = ctx.createLinearGradient(0, wy, 0, H);
+  water.addColorStop(0, "#66b7dc");
+  water.addColorStop(0.1, C.colors.waterTop || "#3f8fc4");
+  water.addColorStop(0.5, "#296b9a");
+  water.addColorStop(1, "#0f3354");
+  ctx.fillStyle = water;
+  ctx.fillRect(0, wy, W, waterH);
+
+  // отражение дальнего берега — размытая волнистая полоса у горизонта
+  const shoreRef = ctx.createLinearGradient(0, wy, 0, wy + 44);
+  shoreRef.addColorStop(0, "rgba(46, 82, 64, 0.45)");
+  shoreRef.addColorStop(0.45, "rgba(46, 82, 64, 0.18)");
+  shoreRef.addColorStop(1, "rgba(46, 82, 64, 0)");
+  ctx.fillStyle = shoreRef;
+  ctx.beginPath();
+  ctx.moveTo(0, wy);
+  ctx.lineTo(W, wy);
+  for (let x = W; x >= 0; x -= 24) {
+    const yy = wy + 26 + Math.sin(x * 0.017 + game.time * 0.9) * 5 + Math.sin(x * 0.041 - game.time * 1.3) * 2.5;
+    ctx.lineTo(x, yy);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // слои волн: дальние — мелкие, ближние — крупнее
+  const bands = [
+    { y: wy + 22, amp: 2.2, len: 56, speed: 14, fill: "rgba(150, 215, 245, 0.16)", line: "rgba(230, 248, 255, 0.22)" },
+    { y: wy + 48, amp: 3.0, len: 74, speed: 24, fill: "rgba(110, 190, 230, 0.16)", line: "rgba(230, 248, 255, 0.18)" },
+    { y: wy + 78, amp: 3.8, len: 96, speed: 34, fill: "rgba(72, 152, 202, 0.18)", line: "rgba(220, 244, 255, 0.16)" },
+    { y: wy + 112, amp: 4.8, len: 124, speed: 46, fill: "rgba(36, 108, 156, 0.22)", line: "rgba(215, 240, 255, 0.14)" },
+    { y: wy + 148, amp: 5.8, len: 152, speed: 58, fill: "rgba(16, 72, 112, 0.28)", line: "rgba(205, 235, 255, 0.12)" }
+  ];
+  for (const band of bands) {
+    const omega = Math.PI * 2 / band.len;
+    const waveY = (x) =>
+      band.y + Math.sin((x + game.time * band.speed) * omega) * band.amp
+      + Math.sin((x * 1.7 - game.time * band.speed * 0.8) * omega + 1.3) * band.amp * 0.35;
+    // полупрозрачная заливка гребня вниз до переднего плана
+    ctx.fillStyle = band.fill;
     ctx.beginPath();
-    for (let x = -20; x <= W + 20; x += 20) {
-      const yy = y + Math.sin(x * 0.02 + game.time * 1.4 + row) * 3;
-      if (x === -20) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+    ctx.moveTo(0, H);
+    for (let x = 0; x <= W + 16; x += 16) ctx.lineTo(x, waveY(x));
+    ctx.lineTo(W, H);
+    ctx.closePath();
+    ctx.fill();
+    // светлая линия гребня
+    ctx.strokeStyle = band.line;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let x = 0; x <= W + 16; x += 16) {
+      const yy = waveY(x);
+      if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
     }
     ctx.stroke();
   }
 
-  // блик солнца на воде
-  ctx.fillStyle = "rgba(255, 250, 210, 0.12)";
+  // барашки и мелкие блики на волнах
+  for (let i = 0; i < 64; i++) {
+    const s1 = Math.abs(Math.sin(i * 12.9898 + 2.7) * 43758.5453) % 1;
+    const s2 = Math.abs(Math.sin(i * 78.233 + 5.1) * 12543.123) % 1;
+    const depth = s1; // 0 — у горизонта, 1 — на переднем плане
+    const baseY = wy + 16 + depth * depth * (waterH - 26);
+    const drift = (i % 2 ? 1 : -1) * (8 + depth * 30);
+    const span = W + 140;
+    const x = ((s2 * span + game.time * drift) % span + span) % span - 70;
+    const scale = 0.45 + depth * 1.1;
+    const len = 16 + 22 * scale;
+    const yy = baseY + Math.sin(x * 0.021 + game.time * 1.5 + i * 1.7) * (2 + depth * 3);
+    const pulse = 0.35 + 0.65 * Math.abs(Math.sin(game.time * 1.25 + i * 2.3));
+    ctx.strokeStyle = `rgba(232, 248, 255, ${(0.10 + depth * 0.22) * pulse})`;
+    ctx.lineWidth = 1 + depth * 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x, yy);
+    ctx.quadraticCurveTo(x + len * 0.5, yy - 2 - depth * 1.5, x + len, yy);
+    ctx.stroke();
+    if (s2 > 0.72) {
+      ctx.fillStyle = `rgba(240, 252, 255, ${(0.12 + depth * 0.18) * pulse})`;
+      ctx.beginPath();
+      ctx.ellipse(x + len * 0.45, yy - 3 - depth * 1.5, 4 + depth * 3, 1.2 + depth * 0.6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // солнечная дорожка на воде
+  const sunX = 1040;
+  const pathGrad = ctx.createLinearGradient(0, wy, 0, H);
+  pathGrad.addColorStop(0, "rgba(255, 247, 205, 0.32)");
+  pathGrad.addColorStop(0.45, "rgba(255, 241, 190, 0.15)");
+  pathGrad.addColorStop(1, "rgba(255, 241, 190, 0)");
+  ctx.fillStyle = pathGrad;
   ctx.beginPath();
-  ctx.ellipse(1040, C.scene.waterY + 70, 130, 26, 0, 0, Math.PI * 2);
+  ctx.moveTo(sunX - 28, wy);
+  ctx.lineTo(sunX + 28, wy);
+  ctx.lineTo(sunX + 115, H);
+  ctx.lineTo(sunX - 115, H);
+  ctx.closePath();
   ctx.fill();
+  // дрожащие солнечные блики
+  for (let i = 0; i < 52; i++) {
+    const t = i / 52;
+    const yy = wy + 8 + t * t * (waterH - 12);
+    const spread = 16 + t * 92;
+    const off = Math.sin(i * 2.37 + game.time * (1.1 + (i % 5) * 0.22)) * spread;
+    const w = (10 + t * 72) * (0.5 + 0.5 * Math.abs(Math.sin(game.time * 2.1 + i * 1.7)));
+    const a = (0.42 - t * 0.3) * (0.35 + 0.65 * Math.abs(Math.sin(game.time * 1.7 + i * 2.4)));
+    ctx.fillStyle = `rgba(255, 247, 214, ${Math.max(0, a).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(sunX + off, yy, w * 0.5, 1.4 + t * 2.0, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 }
 
 function drawCloud(x, y, scale) {
@@ -913,6 +1003,47 @@ function drawPier() {
   shadowGrad.addColorStop(1, "rgba(8, 28, 45, 0)");
   ctx.fillStyle = shadowGrad;
   ctx.fillRect(0, yBottom, right + 16, 66);
+
+  // --- волнистое отражение настила на воде ---
+  for (let row = 0; row < 5; row++) {
+    const yy = yBottom + 4 + row * 6;
+    const alpha = 0.22 * (1 - row / 5);
+    ctx.strokeStyle = `rgba(50, 34, 20, ${alpha.toFixed(3)})`;
+    ctx.lineWidth = 4.2 - row * 0.5;
+    ctx.beginPath();
+    for (let x = 0; x <= right; x += 16) {
+      const wob = Math.sin(x * 0.035 + game.time * 2.4 + row * 1.1) * (1.5 + row * 1.2);
+      if (x === 0) ctx.moveTo(x, yy + wob); else ctx.lineTo(x, yy + wob);
+    }
+    ctx.stroke();
+  }
+  // отражение света фонаря на воде
+  for (let k = 0; k < 6; k++) {
+    const yy = yBottom + 8 + k * 10;
+    const wob = Math.sin(game.time * 2.6 + k * 1.3) * (4 + k * 1.4);
+    const w = 15 - k * 1.5;
+    const a = 0.25 * (1 - k / 7);
+    ctx.fillStyle = `rgba(255, 226, 140, ${a.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(456 + wob, yy, w, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // отражение рыбака на воде (волнистое, растворяется книзу)
+  const fcx = fishermanScreenX();
+  if (fcx !== null) {
+    for (let i = 0; i < 10; i++) {
+      const t = i / 10;
+      const yy = yBottom + 8 + i * 9;
+      const wob = Math.sin(game.time * 2.2 + i * 1.1) * (3 + i * 1.1);
+      const width = (60 - i * 3.8) * (0.6 + 0.4 * (1 - t));
+      if (width <= 2) break;
+      const alpha = 0.28 * (1 - t);
+      ctx.fillStyle = `rgba(8, 20, 30, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.ellipse(fcx + wob, yy, width, 5.2 - i * 0.25, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 
   // --- сваи, уходящие в воду, и их отражения ---
   const piles = [
@@ -1303,6 +1434,52 @@ function drawPier() {
   ctx.quadraticCurveTo(430, deckTop - 12.5, lx, deckTop - 22.5);
   ctx.stroke();
 
+  ctx.restore();
+}
+
+// Экранный X рыбака в текущем состоянии (для тени и отражения)
+function fishermanScreenX() {
+  const f = C.fisherman;
+  if ((game.state === "reel" || game.state === "intro") && game.rigPose) {
+    return f.x + game.rigPose.offsetX * f.scale;
+  }
+  if (game.state === "intro" && !game.rigPose) return null;
+  return f.x + (game.standX || 0);
+}
+
+// Тень рыбака на настиле: солнце справа, поэтому тень тянется влево
+function drawFishermanShadow() {
+  const cx = fishermanScreenX();
+  if (cx === null) return;
+  const f = C.fisherman;
+  const len = 185;
+  const grad = ctx.createLinearGradient(cx + 10, 0, cx - len, 0);
+  grad.addColorStop(0, "rgba(8, 16, 24, 0.42)");
+  grad.addColorStop(0.55, "rgba(8, 16, 24, 0.24)");
+  grad.addColorStop(1, "rgba(8, 16, 24, 0)");
+  ctx.save();
+  ctx.fillStyle = grad;
+  // вытянутая тень туловища
+  ctx.beginPath();
+  ctx.moveTo(cx + 18, f.bottomY + 2);
+  ctx.quadraticCurveTo(cx + 2, f.bottomY - 10, cx - 40, f.bottomY - 7);
+  ctx.quadraticCurveTo(cx - 105, f.bottomY - 4, cx - len, f.bottomY - 1);
+  ctx.quadraticCurveTo(cx - 110, f.bottomY + 8, cx - 46, f.bottomY + 10);
+  ctx.quadraticCurveTo(cx - 10, f.bottomY + 12, cx + 20, f.bottomY + 7);
+  ctx.closePath();
+  ctx.fill();
+  // голова/кепка в конце тени
+  ctx.beginPath();
+  ctx.ellipse(cx - len + 6, f.bottomY, 26, 6.5, -0.02, 0, Math.PI * 2);
+  ctx.fill();
+  // тонкая тень удочки по настилу
+  ctx.strokeStyle = "rgba(8, 16, 24, 0.16)";
+  ctx.lineWidth = 3.5;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx + 12, f.bottomY + 1);
+  ctx.quadraticCurveTo(cx - 70, f.bottomY - 9, cx - 235, f.bottomY - 12);
+  ctx.stroke();
   ctx.restore();
 }
 
@@ -1812,6 +1989,7 @@ function render() {
   drawBackground();
   drawBonuses();
   drawPier();
+  drawFishermanShadow();
 
   if ((game.state === "reel" || game.state === "intro") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
