@@ -676,9 +676,10 @@ const FISHZONE = {
   panelH: 160,
   bottomMargin: 14,
   zoneW: 104,
-  zoneH: 46,
-  fishW: 56,
-  fishH: 32
+  zoneH: 32,
+  fishW: 52,
+  fishH: 30,
+  laneH: 40
 };
 
 function fishField() {
@@ -686,7 +687,7 @@ function fishField() {
   const y = H - FISHZONE.panelH - FISHZONE.bottomMargin;
   const bx = x + 24, bw = FISHZONE.panelW - 48;
   const laneX = bx, laneW = bw;
-  const laneY = y + 46, laneH = 56;
+  const laneY = y + 48, laneH = FISHZONE.laneH;
   return {
     x, y, w: FISHZONE.panelW, h: FISHZONE.panelH,
     bx, bw,
@@ -1618,8 +1619,8 @@ function drawFishMinigame() {
   const bx = field.bx, bw = field.bw;
 
   // подложка внизу экрана — как у прежней шкалы вываживания
-  ctx.fillStyle = "rgba(12, 20, 30, 0.78)";
-  roundRect(x, y, w, h, 16);
+  ctx.fillStyle = "#0d1b27";
+  roundRect(x, y, w, h, 6);
   ctx.fill();
 
   ctx.textAlign = "left";
@@ -1637,24 +1638,24 @@ function drawFishMinigame() {
     ctx.fillText(r.inside ? "В ЗОНЕ" : "ВНЕ ЗОНЫ", bx + bw, y + 29);
   }
 
-  // длинный прямоугольник-дорожка
-  ctx.fillStyle = "#152b3d";
-  roundRect(field.laneX, field.laneY, field.laneW, field.laneH, 10);
+  // длинный прямоугольник-дорожка (плотный, с острыми углами)
+  ctx.fillStyle = "#0b2233";
+  roundRect(field.laneX, field.laneY, field.laneW, field.laneH, 2);
   ctx.fill();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  ctx.strokeStyle = "#2e536b";
   ctx.lineWidth = 2;
-  roundRect(field.laneX, field.laneY, field.laneW, field.laneH, 10);
+  roundRect(field.laneX, field.laneY, field.laneW, field.laneH, 2);
   ctx.stroke();
 
-  // белая зона
+  // белая зона (непрозрачная, с острыми углами)
   const zx = field.laneX + FISHZONE.zoneW / 2 + r.zoneX * field.zoneRange;
-  ctx.save();
-  ctx.shadowColor = r.inside ? "rgba(184, 242, 139, 0.9)" : "rgba(255, 255, 255, 0.25)";
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-  roundRect(zx - FISHZONE.zoneW / 2, field.laneCY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 8);
+  ctx.fillStyle = "#ffffff";
+  roundRect(zx - FISHZONE.zoneW / 2, field.laneCY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 2);
   ctx.fill();
-  ctx.restore();
+  ctx.strokeStyle = r.inside ? "#5fd17a" : "#9fb6c6";
+  ctx.lineWidth = 2;
+  roundRect(zx - FISHZONE.zoneW / 2, field.laneCY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 2);
+  ctx.stroke();
 
   // рыбка
   const fx = field.laneX + FISHZONE.fishW / 2 + r.fishX * field.fishRange;
