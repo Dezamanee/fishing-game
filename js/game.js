@@ -1197,21 +1197,28 @@ function drawHouse(g, hs) {
     const ww = Math.max(4, w * 0.16), wh = Math.max(5, h * 0.28);
     const wx = x + w * (winCount === 1 ? 0.55 : (0.28 + i * 0.4)) - ww / 2;
     const wy = wallTop + h * 0.26;
-    const isLit = i < hs.lit;
-    if (isLit) {
-      g.fillStyle = "rgba(255, 214, 120, 0.22)";
-      g.beginPath();
-      g.arc(wx + ww / 2, wy + wh / 2, Math.max(6, ww * 1.6), 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = isLit ? "#ffd57a" : "#3a2f27";
+    // днём окна не светятся: холодное стекло с отражением неба
+    const wglass = g.createLinearGradient(wx, wy, wx + ww, wy + wh);
+    wglass.addColorStop(0, "#b6d0de");
+    wglass.addColorStop(0.5, "#7c9cb0");
+    wglass.addColorStop(1, "#54748a");
+    g.fillStyle = wglass;
     g.fillRect(wx, wy, ww, wh);
-    g.fillStyle = isLit ? "#fff0b8" : "rgba(255,255,255,0.12)";
-    g.fillRect(wx + 1, wy + 1, ww * 0.45, wh * 0.45);
+    g.fillStyle = "rgba(255,255,255,0.42)";
+    g.beginPath();
+    g.moveTo(wx + 0.5, wy + wh * 0.46);
+    g.lineTo(wx + ww * 0.46, wy + 0.6);
+    g.lineTo(wx + ww * 0.72, wy + 0.6);
+    g.lineTo(wx + 0.5, wy + wh * 0.78);
+    g.closePath();
+    g.fill();
     g.strokeStyle = "#2d2118";
     g.lineWidth = 1;
     g.strokeRect(Math.round(wx) + 0.5, Math.round(wy) + 0.5, Math.round(ww), Math.round(wh));
-    if (isLit) villageLights.push({ x: wx + ww / 2, y: wy + wh / 2 });
+    g.beginPath();
+    g.moveTo(wx + ww / 2, wy);
+    g.lineTo(wx + ww / 2, wy + wh);
+    g.stroke();
   }
   // дверь
   g.fillStyle = "#3b2a1c";
@@ -1260,11 +1267,11 @@ function drawChurch(g, cx, baseY) {
   g.stroke();
   for (const wx of [-13, 0, 13]) {
     const wy = -bh + 10;
-    g.fillStyle = "rgba(255, 215, 120, 0.18)";
-    g.beginPath();
-    g.arc(wx, wy + 5, 8, 0, Math.PI * 2);
-    g.fill();
-    g.fillStyle = "#ffd680";
+    // днём — прохладное стекло с бликом, без тёплого света
+    const cg = g.createLinearGradient(wx, wy, wx, wy + 10);
+    cg.addColorStop(0, "#b7d2df");
+    cg.addColorStop(1, "#5f8398");
+    g.fillStyle = cg;
     g.beginPath();
     g.moveTo(wx - 2.4, wy + 10);
     g.lineTo(wx - 2.4, wy + 3);
@@ -1272,10 +1279,22 @@ function drawChurch(g, cx, baseY) {
     g.lineTo(wx + 2.4, wy + 10);
     g.closePath();
     g.fill();
+    g.fillStyle = "rgba(255,255,255,0.4)";
+    g.beginPath();
+    g.moveTo(wx - 1.4, wy + 8.5);
+    g.lineTo(wx - 1.4, wy + 3);
+    g.quadraticCurveTo(wx - 0.4, wy + 1.4, wx + 0.8, wy + 1.6);
+    g.lineTo(wx - 0.4, wy + 8.5);
+    g.closePath();
+    g.fill();
     g.strokeStyle = "#5a4630";
     g.lineWidth = 1;
+    g.beginPath();
+    g.moveTo(wx - 2.4, wy + 10);
+    g.lineTo(wx - 2.4, wy + 3);
+    g.quadraticCurveTo(wx, wy - 1.5, wx + 2.4, wy + 3);
+    g.lineTo(wx + 2.4, wy + 10);
     g.stroke();
-    villageLights.push({ x: cx + wx, y: baseY + wy + 5 });
   }
   g.fillStyle = "#4a3422";
   g.beginPath();
@@ -1395,11 +1414,55 @@ function drawChurch(g, cx, baseY) {
 }
 
 // Статичный дальний план (кэшируется в offscreen-canvas)
+// Неровная береговая линия: бухточки, мыски и песчаные отмели
+function shoreSandAmount(x) {
+  const patches = [
+    [120, 110, 1.0],
+    [520, 78, 0.95],
+    [765, 58, 0.75],
+    [1010, 72, 0.85],
+    [1225, 80, 0.95]
+  ];
+  let best = 0;
+  for (const [cx, half, amt] of patches) {
+    const d = Math.abs(x - cx) / half;
+    if (d < 1) best = Math.max(best, (0.5 + 0.5 * Math.cos(d * Math.PI)) * amt);
+  }
+  return best;
+}
+
+// Кромка воды у берега (может чуть выступать в воду на песчаных отмелях)
+function shoreEdgeY(x) {
+  const wy = C.scene.waterY;
+  return wy - 2
+    + Math.sin(x * 0.009 + 0.6) * 5.5
+    + Math.sin(x * 0.025 + 1.4) * 2.2
+    + shoreSandAmount(x) * 3.2;
+}
+
+// Уровень земли, на котором стоят деревья и дома (тоже неровный)
+function shoreGroundY(x) {
+  const wy = C.scene.waterY;
+  return wy - 12
+    + Math.sin(x * 0.009 + 0.6) * 2.8
+    + Math.sin(x * 0.021 + 0.3) * 2.2;
+}
+
 function drawSceneryStatic(g) {
   const wy = C.scene.waterY;
   smokeSources = [];
   villageLights = [];
   villageReflectionBands = [];
+
+  // маска суши: всё, что ниже неровной кромки берега, скрыто (там вода)
+  g.save();
+  g.beginPath();
+  g.moveTo(0, 0);
+  g.lineTo(W, 0);
+  g.lineTo(W, shoreEdgeY(W));
+  for (let x = W; x >= 0; x -= 8) g.lineTo(x, shoreEdgeY(x));
+  g.closePath();
+  g.clip();
 
   // 1) самые дальние холмы в голубоватой дымке
   const farHills = g.createLinearGradient(0, wy - 140, 0, wy);
@@ -1482,9 +1545,6 @@ function drawSceneryStatic(g) {
   g.moveTo(40, wy - 20);
   g.quadraticCurveTo(150, wy - 48, 290, wy - 30);
   g.stroke();
-  g.fillStyle = "rgba(60, 78, 50, 0.55)";
-  g.fillRect(0, wy - 7, W, 7);
-
   // дальний лесной пояс
   for (let i = 0; i < 62; i++) {
     const x = 8 + i * (W - 16) / 61 + (bgHash(i + 3) - 0.5) * 10;
@@ -1504,6 +1564,100 @@ function drawSceneryStatic(g) {
     }
   }
 
+  // --- берег: неровная кромка с травой, песком, камешками и камышами ---
+  // травяной/земляной берег от уровня деревьев до воды
+  g.beginPath();
+  for (let x = 0; x <= W; x += 10) {
+    const yy = shoreGroundY(x) + 2;
+    if (x === 0) g.moveTo(x, yy); else g.lineTo(x, yy);
+  }
+  for (let x = W; x >= 0; x -= 10) g.lineTo(x, shoreEdgeY(x));
+  g.closePath();
+  const bankGrad = g.createLinearGradient(0, wy - 20, 0, wy + 12);
+  bankGrad.addColorStop(0, "#557a4b");
+  bankGrad.addColorStop(0.55, "#648855");
+  bankGrad.addColorStop(1, "#7e945b");
+  g.fillStyle = bankGrad;
+  g.fill();
+
+  // песчаные отмели (несколько дуг вдоль берега)
+  let sandSeg = [];
+  const flushSand = () => {
+    if (sandSeg.length < 2) { sandSeg = []; return; }
+    g.beginPath();
+    sandSeg.forEach(([x, top], idx) => {
+      if (idx === 0) g.moveTo(x, top); else g.lineTo(x, top);
+    });
+    for (let i = sandSeg.length - 1; i >= 0; i--) {
+      g.lineTo(sandSeg[i][0], shoreEdgeY(sandSeg[i][0]) + 1);
+    }
+    g.closePath();
+    const sg = g.createLinearGradient(0, wy - 18, 0, wy + 12);
+    sg.addColorStop(0, "#ecd8a6");
+    sg.addColorStop(0.55, "#dfc68f");
+    sg.addColorStop(1, "#b99a68");
+    g.fillStyle = sg;
+    g.fill();
+    // влажная кромка у самой воды
+    g.strokeStyle = "rgba(148, 118, 78, 0.55)";
+    g.lineWidth = 1.5;
+    g.beginPath();
+    sandSeg.forEach(([x], idx) => {
+      const yy = shoreEdgeY(x) + 0.8;
+      if (idx === 0) g.moveTo(x, yy); else g.lineTo(x, yy);
+    });
+    g.stroke();
+    // камешки на песке
+    for (let k = 1; k < sandSeg.length; k += 2) {
+      const [x, top] = sandSeg[k];
+      const seed = bgHash(Math.round(x * 0.37) + 11);
+      const e = shoreEdgeY(x);
+      const py = top + (e - top) * (0.3 + seed * 0.45);
+      g.fillStyle = seed > 0.5 ? "rgba(130, 108, 78, 0.5)" : "rgba(250, 236, 200, 0.55)";
+      g.beginPath();
+      g.ellipse(x + (seed - 0.5) * 7, py, 1.3 + seed * 1.5, 0.9 + seed * 0.8, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+    sandSeg = [];
+  };
+  for (let x = 0; x <= W; x += 6) {
+    const amt = shoreSandAmount(x);
+    if (amt > 0.05) {
+      sandSeg.push([x, shoreEdgeY(x) - (3 + 10.5 * amt)]);
+    } else if (sandSeg.length) {
+      flushSand();
+    }
+  }
+  if (sandSeg.length) flushSand();
+
+  // камешки на травяном берегу
+  for (let i = 0; i < 26; i++) {
+    const x = 18 + bgHash(i + 71) * (W - 36);
+    const y = shoreEdgeY(x) - 2 - bgHash(i * 1.9 + 4) * 8;
+    g.fillStyle = "rgba(118, 116, 104, 0.55)";
+    g.beginPath();
+    g.ellipse(x, y, 2 + bgHash(i * 2.9) * 2.1, 1.2 + bgHash(i * 3.3) * 1.1, 0, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = "rgba(232, 226, 204, 0.38)";
+    g.beginPath();
+    g.ellipse(x - 0.6, y - 0.6, 1.1, 0.6, 0, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  // травинки и камыши по кромке, где нет песка
+  for (let i = 0; i < 105; i++) {
+    const x = 5 + i * (W - 10) / 104 + (bgHash(i + 21) - 0.5) * 9;
+    if (shoreSandAmount(x) > 0.22) continue;
+    const e = shoreEdgeY(x);
+    const hh = 3 + bgHash(i * 3.1 + 2) * 5.5;
+    g.strokeStyle = bgHash(i * 1.7) > 0.5 ? "rgba(43, 78, 40, 0.78)" : "rgba(72, 112, 56, 0.78)";
+    g.lineWidth = 1.1;
+    g.beginPath();
+    g.moveTo(x, e + 0.5);
+    g.quadraticCurveTo(x + (bgHash(i * 2.3) - 0.5) * 3, e - hh * 0.6, x + (bgHash(i * 4.7) - 0.5) * 5, e - hh);
+    g.stroke();
+  }
+
   // деревья за деревней
   const backTrees = [
     { x: 548, base: 554, h: 46, k: "oak", s: 0.3 },
@@ -1518,9 +1672,10 @@ function drawSceneryStatic(g) {
     { x: 1012, base: 552, h: 40, k: "birch", s: 0.75 }
   ];
   for (const t of backTrees) {
-    if (t.k === "spruce") drawSpruce(g, t.x, t.base, t.h);
-    else if (t.k === "oak") drawOak(g, t.x, t.base, t.h, t.s, false);
-    else drawBirch(g, t.x, t.base, t.h, t.s);
+    const base = shoreGroundY(t.x) + 1;
+    if (t.k === "spruce") drawSpruce(g, t.x, base, t.h);
+    else if (t.k === "oak") drawOak(g, t.x, base, t.h, t.s, false);
+    else drawBirch(g, t.x, base, t.h, t.s);
   }
 
   // деревня: дома с трубами и окнами
@@ -1535,41 +1690,44 @@ function drawSceneryStatic(g) {
     { x: 980, y: 557, w: 25, h: 17, wall: "#b58b66", roof: "#5c4132", lit: 0 }
   ];
   for (const hs of houses) {
+    hs.y = shoreGroundY(hs.x + hs.w / 2) + 1;
     const smoke = drawHouse(g, hs);
     if (hs.smoke && smoke) {
       smokeSources.push({ x: smoke.x, y: smoke.y, s: hs.w / 30, seed: bgHash(hs.x) });
     }
     villageReflectionBands.push({ x: hs.x - 2, w: hs.w + hs.w * 0.36 + 4 });
   }
-  drawChurch(g, 858, 553);
+  drawChurch(g, 858, shoreGroundY(858) + 1);
 
   // передний лес слева: большая ель, дуб с дуплом, берёзы
-  drawSpruce(g, 62, 557, 74);
-  drawSpruce(g, 104, 556, 96);
-  drawOak(g, 144, 557, 64, 0.62, false);
-  drawBirch(g, 188, 557, 72, 0.4);
-  drawSpruce(g, 228, 557, 88);
-  drawSpruce(g, 268, 556, 64);
-  drawOak(g, 310, 557, 72, 0.27, false);
-  drawSpruce(g, 348, 556, 92);
-  drawBirch(g, 390, 557, 66, 0.8);
-  drawSpruce(g, 432, 557, 80);
-  drawOak(g, 470, 556, 58, 0.55, false);
-  drawOak(g, 516, 556, 84, 0.38, true);
+  const gy = (x) => shoreGroundY(x) + 1;
+  drawSpruce(g, 62, gy(62), 74);
+  drawSpruce(g, 104, gy(104), 96);
+  drawOak(g, 144, gy(144), 64, 0.62, false);
+  drawBirch(g, 188, gy(188), 72, 0.4);
+  drawSpruce(g, 228, gy(228), 88);
+  drawSpruce(g, 268, gy(268), 64);
+  drawOak(g, 310, gy(310), 72, 0.27, false);
+  drawSpruce(g, 348, gy(348), 92);
+  drawBirch(g, 390, gy(390), 66, 0.8);
+  drawSpruce(g, 432, gy(432), 80);
+  drawOak(g, 470, gy(470), 58, 0.55, false);
+  drawOak(g, 516, gy(516), 84, 0.38, true);
 
   // передний лес справа
-  drawSpruce(g, 1058, 557, 70);
-  drawOak(g, 1102, 557, 66, 0.72, false);
-  drawSpruce(g, 1146, 556, 90);
-  drawBirch(g, 1190, 557, 68, 0.5);
-  drawSpruce(g, 1234, 556, 78);
-  drawOak(g, 1260, 556, 54, 0.35, false);
+  drawSpruce(g, 1058, gy(1058), 70);
+  drawOak(g, 1102, gy(1102), 66, 0.72, false);
+  drawSpruce(g, 1146, gy(1146), 90);
+  drawBirch(g, 1190, gy(1190), 68, 0.5);
+  drawSpruce(g, 1234, gy(1234), 78);
+  drawOak(g, 1260, gy(1260), 54, 0.35, false);
+  g.restore();
 }
 
 function buildScenery() {
   const cv = document.createElement("canvas");
   cv.width = W;
-  cv.height = C.scene.waterY + 8;
+  cv.height = C.scene.waterY + 22;
   const g = cv.getContext("2d");
   g.imageSmoothingEnabled = false;
   drawSceneryStatic(g);
@@ -1631,23 +1789,21 @@ function drawBackground() {
   // облака: случайная генерация, медленно плывут
   drawClouds();
 
-  // дальний берег, лес и деревня (статичная часть кэшируется)
-  if (!sceneryCanvas) buildScenery();
-  ctx.drawImage(sceneryCanvas, 0, 0);
-  drawVillageSmoke(ctx);
-
   // ---------- ВОДА ----------
   const wy = C.scene.waterY;
   const waterH = H - wy;
 
-  // базовый градиент: светло у горизонта, глубже к низу
-  const water = ctx.createLinearGradient(0, wy, 0, H);
-  water.addColorStop(0, "#66b7dc");
-  water.addColorStop(0.1, C.colors.waterTop || "#3f8fc4");
-  water.addColorStop(0.5, "#296b9a");
+  // базовый градиент: светло у горизонта, глубже к низу (заливаем с запасом
+  // выше линии воды, чтобы в бухточках вода заходила под неровный берег)
+  const waterTopY = wy - 16;
+  const water = ctx.createLinearGradient(0, waterTopY, 0, H);
+  water.addColorStop(0, "#7cc5e4");
+  water.addColorStop(0.06, "#66b7dc");
+  water.addColorStop(0.14, C.colors.waterTop || "#3f8fc4");
+  water.addColorStop(0.52, "#296b9a");
   water.addColorStop(1, "#0f3354");
   ctx.fillStyle = water;
-  ctx.fillRect(0, wy, W, waterH);
+  ctx.fillRect(0, waterTopY, W, H - waterTopY);
 
   // отражение дальнего берега — размытая волнистая полоса у горизонта
   const shoreRef = ctx.createLinearGradient(0, wy, 0, wy + 44);
@@ -1754,6 +1910,11 @@ function drawBackground() {
     ctx.ellipse(sunX + off, yy, w * 0.5, 1.4 + t * 1.2, 0, 0, Math.PI * 2);
     ctx.fill();
   }
+
+  // дальний берег, лес и деревня поверх воды — берег с неровной кромкой и песком
+  if (!sceneryCanvas) buildScenery();
+  ctx.drawImage(sceneryCanvas, 0, 0);
+  drawVillageSmoke(ctx);
 }
 
 // ---------- ОБЛАКА: СЛУЧАЙНАЯ РЕАЛИСТИЧНАЯ ГЕНЕРАЦИЯ ----------
