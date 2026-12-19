@@ -14,6 +14,9 @@ function createWindow() {
     minWidth: 800,
     minHeight: 450,
     useContentSize: true,
+    frame: false,          // без рамки и заголовка окна
+    fullscreen: true,      // сразу в полный экран
+    fullscreenable: true,
     backgroundColor: "#10151c",
     title: "Рыбалка",
     autoHideMenuBar: true,
@@ -26,6 +29,20 @@ function createWindow() {
   });
 
   win.setMenuBarVisibility(false);
+  win.setFullScreen(true);
+
+  // F11 — переключить полный экран / окно без рамки, Esc — выйти из полного экрана
+  win.webContents.on("before-input-event", (event, input) => {
+    if (input.type !== "keyDown") return;
+    if (input.key === "F11") {
+      event.preventDefault();
+      win.setFullScreen(!win.isFullScreen());
+    } else if (input.key === "Escape" && win.isFullScreen()) {
+      event.preventDefault();
+      win.setFullScreen(false);
+    }
+  });
+
   const gameDir = getActiveGameDir(userDataDir, FALLBACK_DIR);
   win.loadFile(path.join(gameDir, "index.html"));
 
