@@ -345,6 +345,7 @@ function startReel() {
     offsetX: 0,
     phase: 0,
     stepAmp: 0,
+    bobPhase: 0,    // непрерывная фаза покачивания поплавка на леске
     landedX: game.bobber ? game.bobber.x : (C.scene.pierRightX + 360),
     matrices: null
   };
@@ -774,6 +775,8 @@ function updateReelGame(dt) {
     const walking = speed > 7;
     r.stepAmp = smooth(r.stepAmp, walking ? 1 : (r.effort > 0.25 ? 0.4 : 0.15), 7);
     r.phase += dt * (3.5 + 0.16 * speed) * (r.stepAmp > 0.2 ? 1 : 0.15);
+    // фаза покачивания копится по dt — частота может меняться, но без скачков
+    r.bobPhase += dt * (4 + 6 * (1 - r.effort));
   }
 
   // Потягивание удочки на себя вверх, когда рыбка удерживается в зоне
@@ -802,7 +805,7 @@ function updateReelGame(dt) {
   // поплавок приближается к пирсу по мере вываживания
   if (b) {
     const nearX = C.scene.pierRightX + 72;
-    const wig = Math.sin(game.time * (4 + 6 * (1 - r.effort))) * (6 + 18 * r.pull);
+    const wig = Math.sin(r.bobPhase || 0) * (6 + 18 * r.pull);
     b.x = r.landedX + (nearX - r.landedX) * r.progress + wig;
     b.y = C.scene.bobberY + Math.sin(game.time * 3) * 2.5 + r.pull * 3;
   }
