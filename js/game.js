@@ -149,7 +149,7 @@ fishermanImg.src = C.fisherman.src;
 
 // ---------- СОСТОЯНИЕ ИГРЫ ----------
 const game = {
-  state: "idle",        // idle | casting | waiting | biting | missed | reel | result
+  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result
   time: 0,              // общее время для анимаций
   stateTime: 0,         // время в текущем состоянии
   bobber: null,         // { x, y, startX, startY, targetX, targetY }
@@ -157,7 +157,9 @@ const game = {
   biteLeft: 0,
   reel: null,           // активная мини-игра вываживания (создаётся в startReel)
   zoneKeys: { left: false, right: false }, // стрелки/A,D для белой зоны мини-игры
+  intro: { offsetX: C.fishing.introStartX, phase: 0 }, // выход рыбака на пирс при старте
   rigPose: null,        // текущая поза сочленённого рыбака
+  rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
   standX: 0,            // смещение рыбака вдоль пирса после вываживания, px
   hangingFish: null,    // пойманная рыбка, висящая на удочке { name, color, t }
@@ -418,7 +420,9 @@ function update(dt) {
 
   const b = game.bobber;
 
-  if (game.state === "casting") {
+  if (game.state === "intro") {
+    updateIntro(dt);
+  } else if (game.state === "casting") {
     if (!b.launched) {
       // замах: ждём, пока рыбак взмахнёт удочкой
       if (game.stateTime >= windupEndTime()) {
@@ -624,6 +628,49 @@ function buildRig(pose) {
   };
 }
 
+// Старт игры: рыбак шагает по пирсу из-за левого края экрана на своё место
+function updateIntro(dt) {
+  if (!game.intro) game.intro = { offsetX: C.fishing.introStartX, phase: 0 };
+  const it = game.intro;
+  if (dt > 0) {
+    if (!rigReady()) return; // ждём загрузки частей рига
+    it.offsetX += C.fishing.introSpeed * dt;
+    it.phase += dt * 9.5;
+    if (it.offsetX >= 0) {
+      it.offsetX = 0;
+      game.intro = null;
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
+      setState("idle");
+      return;
+    }
+  }
+  const remaining = Math.max(0, -it.offsetX);
+  const settle = Math.min(1, remaining / 26); // у места шаг плавно затихает
+  const amp = 0.15 + 0.85 * settle;
+  const swing = Math.sin(it.phase);
+  const pose = {
+    offsetX: it.offsetX,
+    hipDrop: 0.9 * Math.abs(Math.cos(it.phase)) * amp,
+    lean0: 3 * settle,
+    bend1: 1 * settle,
+    bend2: 0.5 * settle,
+    headTilt: 0,
+    armR: 0,
+    elbowR: 0,
+    armL: 0,
+    elbowL: 0,
+    rod: -3 * settle + swing * 1.5 * amp,
+    phase: it.phase,
+    stepAmp: amp
+  };
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+}
+
 // Геометрия мини-игры «рыбка в белой зоне» (посередине экрана)
 const FISHZONE = {
   panelW: 640,
@@ -730,6 +777,7 @@ function updateReelGame(dt) {
   };
   const built = buildRig(pose);
   game.rigPose = pose;
+  game.rigMatrices = built.matrices;
   game.rigTip = built.tipScreen;
   r.matrices = built.matrices;
 
@@ -1384,8 +1432,8 @@ function drawRigJoint(matrix, x, y, radius) {
 }
 
 function drawRigFisherman() {
-  if (!game.rigPose || !game.reel || !game.reel.matrices) return false;
-  const M = game.reel.matrices;
+  if (!game.rigPose || !game.rigMatrices) return false;
+  const M = game.rigMatrices;
   drawRigPart(M.bootL, "boot"); drawRigPart(M.shinL, "shin"); drawRigPart(M.thighL, "thigh");
   drawRigPart(M.bootR, "boot"); drawRigPart(M.shinR, "shin"); drawRigPart(M.thighR, "thigh");
   drawRigPart(M.backLow, "backLow");
@@ -1607,9 +1655,11 @@ function render() {
   drawBonuses();
   drawPier();
 
-  if (game.state === "reel" && rigReady() && game.rigPose) {
+  if ((game.state === "reel" || game.state === "intro") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
     drawLineAndBobber();
+  } else if (game.state === "intro") {
+    // ждём загрузки частей рига — рыбака ещё нет на экране
   } else if (fullSheetReady) {
     // при забросе леска рисуется ЗА рыбаком: появляется из-за него и идёт по дуге над ним в воду
     if (game.state === "casting") {
