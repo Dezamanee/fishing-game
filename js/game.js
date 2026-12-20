@@ -149,8 +149,8 @@ fishermanImg.src = C.fisherman.src;
 
 // ---------- СОСТОЯНИЕ ИГРЫ ----------
 const game = {
-  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket | leaving | away | village
-  scene: "fishing",     // fishing | village
+  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket | leaving | away | village | shop
+  scene: "fishing",     // fishing | village | shop
   time: 0,              // общее время для анимаций
   stateTime: 0,         // время в текущем состоянии
   bobber: null,         // { x, y, startX, startY, targetX, targetY }
@@ -171,6 +171,8 @@ const game = {
   leave: null,          // анимация ухода в город { phase, t, offsetX, ... }
   village: null,        // сцена деревни: { phase: enter|idle|leave|after, offsetX, phaseW, handPoint, bucketSwing }
   signHover: false,     // курсор на указателе «МАГАЗИН»
+  shop: null,           // сцена магазина: { phase, offsetX, items, counterItems, carried, ... }
+  hoverItem: -1,        // индекс товара под курсором в магазине
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -334,6 +336,10 @@ function getFaceExpression() {
   if (game.reaction && (game.reaction.kind === "missed" || game.reaction.kind === "escape")) return "sad";
   if (game.state === "reel") return "focus";
   if (game.state === "biting") return "alert";
+  if (game.state === "shop" && game.shop &&
+      (game.shop.phase === "pickItem" || game.shop.phase === "carryToCounter" || game.shop.phase === "placeOnCounter")) {
+    return "focus";
+  }
   return "neutral";
 }
 
@@ -1170,6 +1176,754 @@ function drawVillageHud() {
   ctx.restore();
 }
 
+// ---------- ОТРИСОВКА МАГАЗИНА ----------
+function drawShopItemIcon(item, cx, cy, scale) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  const sc = scale == null ? 1 : scale;
+  ctx.scale(sc, sc);
+  const outline = "#3a2a1c";
+  ctx.lineJoin = "round";
+
+  if (item.kind === "bait") {
+    ctx.fillStyle = "#d9b87d";
+    ctx.strokeStyle = "#6b4a29";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-12, -14);
+    ctx.lineTo(12, -14);
+    ctx.lineTo(17, 15);
+    ctx.quadraticCurveTo(0, 20, -17, 15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#8a6338";
+    roundRect(-10, -19, 20, 6, 2);
+    ctx.fill();
+    ctx.strokeStyle="#4d321b"; ctx.lineWidth=1.5;
+    ctx.beginPath(); ctx.moveTo(-7,-13); ctx.lineTo(-2,-8); ctx.moveTo(7,-13); ctx.lineTo(2,-8); ctx.stroke();
+    ctx.fillStyle="#b88748";
+    for (const [gx, gy] of [[-8,6],[4,-2],[8,10],[-3,12],[0,1]]) {
+      ctx.beginPath(); ctx.arc(gx, gy, 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.fillStyle="#f2ddb0";
+    ctx.beginPath(); ctx.ellipse(0, 3, 8, 4.5, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle="#8a5a2a";
+    ctx.beginPath(); ctx.moveTo(7,3); ctx.lineTo(12,0); ctx.lineTo(12,6); ctx.closePath(); ctx.fill();
+    ctx.fillStyle="#5a3a20";
+    ctx.beginPath(); ctx.arc(-4, 2.5, 1, 0, Math.PI * 2); ctx.fill();
+  } else if (item.kind === "hook") {
+    ctx.fillStyle = "#efe1c2";
+    ctx.strokeStyle = "#7b5a34";
+    ctx.lineWidth = 2;
+    roundRect(-14, -19, 28, 38, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#f8f0dc";
+    ctx.fillRect(-11, -16, 22, 5);
+    ctx.strokeStyle = "#56606a";
+    ctx.lineWidth = 3;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(2, -11);
+    ctx.lineTo(2, 5);
+    ctx.arc(-3, 5, 5, 0, Math.PI, false);
+    ctx.lineTo(-8, 1);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(2, -13, 2.4, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-8, 1);
+    ctx.lineTo(-4, 3);
+    ctx.stroke();
+    ctx.fillStyle = "#b2432e";
+    ctx.beginPath();
+    ctx.arc(9, -12, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 8px Segoe UI, Arial";
+    ctx.fillText(String(item.n), 9, -11.5);
+    ctx.textBaseline = "alphabetic";
+  } else if (item.kind === "rod") {
+    ctx.lineCap = "round";
+    ctx.strokeStyle = item.color || "#b98a4e";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(-17, 17);
+    ctx.lineTo(17, -17);
+    ctx.stroke();
+    ctx.strokeStyle = "#5f3f22";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(-18, 18);
+    ctx.lineTo(-9, 9);
+    ctx.stroke();
+    ctx.fillStyle = "#c9b27a";
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(-8, 10, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.85)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(17, -17);
+    ctx.lineTo(20, 6);
+    ctx.stroke();
+    ctx.fillStyle = "#d94a32";
+    ctx.beginPath();
+    ctx.arc(20, 8, 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#fff";
+    ctx.beginPath();
+    ctx.arc(20, 9, 1.5, 0, Math.PI);
+    ctx.fill();
+  } else if (item.kind === "cap") {
+    ctx.fillStyle = item.color || "#647c3d";
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-16, 5);
+    ctx.quadraticCurveTo(-14, -14, 2, -14);
+    ctx.quadraticCurveTo(14, -14, 16, 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(4, 2);
+    ctx.quadraticCurveTo(23, 2, 21, 10);
+    ctx.quadraticCurveTo(13, 12, 2, 8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#d9b04a";
+    ctx.beginPath();
+    ctx.arc(1, -14, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(30,22,12,0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(1, -12);
+    ctx.lineTo(1, 4);
+    ctx.stroke();
+  } else if (item.kind === "hat") {
+    ctx.fillStyle = item.color || "#e2c277";
+    ctx.strokeStyle = "#5a4325";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(0, 8, 22, 7, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-11, 7);
+    ctx.quadraticCurveTo(-12, -12, 0, -15);
+    ctx.quadraticCurveTo(12, -12, 11, 7);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#8a3b2a";
+    ctx.fillRect(-11, 2, 22, 4);
+    ctx.strokeStyle = "rgba(90,60,25,0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-16, 8); ctx.quadraticCurveTo(0, 11, 16, 8);
+    ctx.moveTo(-8, -2); ctx.quadraticCurveTo(0, 1, 8, -2);
+    ctx.stroke();
+  } else if (item.kind === "shirt") {
+    ctx.fillStyle = item.color || "#b2432e";
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -15); ctx.lineTo(-21, -9); ctx.lineTo(-17, 2); ctx.lineTo(-10, 0);
+    ctx.lineTo(-10, 17); ctx.lineTo(10, 17); ctx.lineTo(10, 0);
+    ctx.lineTo(17, 2); ctx.lineTo(21, -9); ctx.lineTo(10, -15);
+    ctx.quadraticCurveTo(0, -7, -10, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(35,18,10,0.35)";
+    ctx.lineWidth = 1.2;
+    for (const lx of [-4, 3]) { ctx.beginPath(); ctx.moveTo(lx, -8); ctx.lineTo(lx, 16); ctx.stroke(); }
+    for (const ly of [-2, 5, 12]) { ctx.beginPath(); ctx.moveTo(-9, ly); ctx.lineTo(9, ly); ctx.stroke(); }
+    ctx.fillStyle = "#efe4ce";
+    ctx.beginPath(); ctx.moveTo(-5, -15); ctx.lineTo(0, -8); ctx.lineTo(5, -15); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#f0dca8";
+    for (const by of [-3, 4, 11]) { ctx.beginPath(); ctx.arc(0, by, 1.2, 0, Math.PI * 2); ctx.fill(); }
+  } else if (item.kind === "tshirt") {
+    ctx.fillStyle = item.color || "#efeae0";
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-9, -15); ctx.lineTo(-21, -7); ctx.lineTo(-17, 0); ctx.lineTo(-10, -3);
+    ctx.lineTo(-10, 17); ctx.lineTo(10, 17); ctx.lineTo(10, -3);
+    ctx.lineTo(17, 0); ctx.lineTo(21, -7); ctx.lineTo(9, -15);
+    ctx.quadraticCurveTo(0, -8, -9, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "#6b5f50";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-5, -14);
+    ctx.quadraticCurveTo(0, -7, 5, -14);
+    ctx.stroke();
+    ctx.fillStyle = "#4f7a8c";
+    ctx.beginPath();
+    ctx.ellipse(0, 4, 5, 2.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath(); ctx.moveTo(4,4); ctx.lineTo(7,1); ctx.lineTo(7,7); ctx.closePath(); ctx.fill();
+  } else if (item.kind === "raincoat") {
+    ctx.fillStyle = item.color || "#e2c03a";
+    ctx.strokeStyle = "#5a4a1c";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-8, -13);
+    ctx.quadraticCurveTo(-12, -22, 0, -22);
+    ctx.quadraticCurveTo(12, -22, 8, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-8, -13); ctx.lineTo(-19, -6); ctx.lineTo(-16, 2); ctx.lineTo(-12, 0);
+    ctx.lineTo(-16, 18); ctx.lineTo(16, 18); ctx.lineTo(12, 0);
+    ctx.lineTo(16, 2); ctx.lineTo(19, -6); ctx.lineTo(8, -13);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "rgba(40,35,15,0.35)";
+    ctx.beginPath();
+    ctx.ellipse(0, -14, 5, 6.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#5a4a1c";
+    for (const by of [-5, 2, 9]) {
+      ctx.beginPath(); ctx.arc(0, by, 1.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.strokeStyle = "rgba(60,50,15,0.4)";
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(-8, 16); ctx.lineTo(8, 16); ctx.stroke();
+  } else if (item.kind === "pants") {
+    ctx.fillStyle = item.color || "#3f5877";
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-12, -15);
+    ctx.lineTo(12, -15);
+    ctx.lineTo(13, 2);
+    ctx.lineTo(10, 18);
+    ctx.lineTo(2, 18);
+    ctx.lineTo(0, 2);
+    ctx.lineTo(-2, 18);
+    ctx.lineTo(-10, 18);
+    ctx.lineTo(-13, 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#6b4a2c";
+    ctx.fillRect(-12, -15, 24, 4);
+    ctx.fillStyle = "#d9b04a";
+    ctx.fillRect(-2, -15, 4, 4);
+    ctx.strokeStyle = "rgba(20,30,40,0.35)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(-7, -10); ctx.lineTo(-7, 16);
+    ctx.moveTo(7, -10); ctx.lineTo(7, 16);
+    ctx.stroke();
+  } else if (item.kind === "chair") {
+    if (item.style === "folding") {
+      ctx.strokeStyle = "#6d747c";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-12, 18); ctx.lineTo(10, -2);
+      ctx.moveTo(12, 18); ctx.lineTo(-10, -2);
+      ctx.stroke();
+      ctx.fillStyle = "#b5563e";
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      roundRect(-15, -2, 30, 7, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-10, -2);
+      ctx.quadraticCurveTo(-9, -19, 2, -19);
+      ctx.quadraticCurveTo(12, -19, 12, -2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = "#5a371c";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-11, -19); ctx.lineTo(-11, 18);
+      ctx.moveTo(11, -19); ctx.lineTo(11, 18);
+      ctx.moveTo(-13, 8); ctx.lineTo(-13, 18);
+      ctx.moveTo(13, 8); ctx.lineTo(13, 18);
+      ctx.stroke();
+      ctx.fillStyle = "#a97443";
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 2;
+      roundRect(-15, 1, 30, 8, 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = "#b98552";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-9, -16); ctx.lineTo(9, -16);
+      ctx.moveTo(-9, -10); ctx.lineTo(9, -10);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function drawShopkeeper() {
+  const t = game.time || 0;
+  const bob = Math.sin(t * 1.6) * 1.2;
+  const cx = 1200, cy = 352 + bob;
+  ctx.save();
+  // туловище за прилавком
+  ctx.fillStyle = "#4d6b5b";
+  roundRect(cx - 46, cy + 26, 92, 150, 24);
+  ctx.fill();
+  // фартук
+  ctx.fillStyle = "#d8c59c";
+  roundRect(cx - 31, cy + 58, 62, 120, 10);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(90,70,45,0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = "#c3ad7e";
+  roundRect(cx - 14, cy + 92, 28, 22, 4);
+  ctx.fill();
+  // шея
+  ctx.fillStyle = "#d99a6c";
+  ctx.fillRect(cx - 8, cy + 16, 16, 16);
+  // голова
+  ctx.fillStyle = "#efbb8b";
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, 23, 25, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3a2a20";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = "#efbb8b";
+  ctx.beginPath();
+  ctx.arc(cx - 23, cy + 2, 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // волосы и кепка
+  ctx.fillStyle = "#5a3c25";
+  ctx.beginPath();
+  ctx.arc(cx, cy - 13, 24, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#7a5230";
+  roundRect(cx - 28, cy - 17, 46, 8, 3);
+  ctx.fill();
+  ctx.strokeStyle = "#3a2a1c";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  // глаза (смотрят влево, иногда моргает)
+  const blink = (t % 3.7) < 0.12;
+  if (blink) {
+    ctx.strokeStyle = "#3a2a20";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 13, cy - 1); ctx.lineTo(cx - 5, cy - 1);
+    ctx.moveTo(cx, cy - 1); ctx.lineTo(cx + 7, cy - 1);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = "#fff";
+    ctx.beginPath(); ctx.ellipse(cx - 9, cy - 2, 4, 3, 0, 0, Math.PI * 2); ctx.ellipse(cx + 3, cy - 2, 4, 3, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#2a2018";
+    ctx.beginPath(); ctx.arc(cx - 10.5, cy - 2, 1.7, 0, Math.PI * 2); ctx.arc(cx + 1.5, cy - 2, 1.7, 0, Math.PI * 2); ctx.fill();
+  }
+  // нос
+  ctx.fillStyle = "#d99a6c";
+  ctx.beginPath();
+  ctx.ellipse(cx - 10, cy + 4, 4, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // усы и улыбка
+  ctx.strokeStyle = "#d0c8b5";
+  ctx.lineWidth = 4;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx - 16, cy + 10);
+  ctx.quadraticCurveTo(cx - 6, cy + 15, cx + 6, cy + 9);
+  ctx.stroke();
+  ctx.strokeStyle = "#7a3b2a";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 8, cy + 16);
+  ctx.quadraticCurveTo(cx - 1, cy + 19, cx + 5, cy + 15);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawShopScene() {
+  const sp = game.shop;
+  // стены
+  const wall = ctx.createLinearGradient(0, 0, 0, 545);
+  wall.addColorStop(0, "#cfb083");
+  wall.addColorStop(0.55, "#dac39d");
+  wall.addColorStop(1, "#b99a6f");
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, W, 545);
+  ctx.strokeStyle = "rgba(95, 65, 38, 0.14)";
+  ctx.lineWidth = 2;
+  for (let x = 24; x < W; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, 44);
+    ctx.lineTo(x, 534);
+    ctx.stroke();
+  }
+  // потолочная балка
+  ctx.fillStyle = "#5b3d23";
+  ctx.fillRect(0, 0, W, 36);
+  ctx.fillStyle = "#7a5330";
+  ctx.fillRect(0, 36, W, 10);
+  ctx.fillStyle = "rgba(20, 12, 6, 0.35)";
+  ctx.fillRect(0, 46, W, 5);
+
+  // вывеска над полками
+  ctx.fillStyle = "#2f1d10";
+  roundRect(424, 82, 372, 64, 10);
+  ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(427, 85, 366, 58, 8);
+  ctx.fill();
+  ctx.fillStyle = "#3a2614";
+  roundRect(433, 91, 354, 46, 6);
+  ctx.fill();
+  ctx.strokeStyle = "#c89557";
+  ctx.lineWidth = 2;
+  roundRect(427, 85, 366, 58, 8);
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.font = "bold 24px Segoe UI, Arial";
+  ctx.fillStyle = "#f0dcb0";
+  ctx.fillText("РЫБОЛОВНЫЙ МАГАЗИН", 610, 122);
+
+  // дверь слева
+  ctx.fillStyle = "#3b2513";
+  roundRect(34, 226, 148, 328, 8);
+  ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(42, 234, 132, 320, 6);
+  ctx.fill();
+  ctx.fillStyle = "#8f5f36";
+  roundRect(54, 248, 108, 132, 4);
+  ctx.fill();
+  ctx.fillStyle = "#6d4828";
+  roundRect(54, 394, 108, 146, 4);
+  ctx.fill();
+  const doorGlass = ctx.createLinearGradient(0, 256, 0, 372);
+  doorGlass.addColorStop(0, "#bfe0f3");
+  doorGlass.addColorStop(1, "#7ca6be");
+  ctx.fillStyle = doorGlass;
+  roundRect(64, 258, 88, 112, 3);
+  ctx.fill();
+  ctx.strokeStyle = "#3a2614";
+  ctx.lineWidth = 3;
+  ctx.strokeRect(64, 258, 88, 112);
+  ctx.beginPath();
+  ctx.moveTo(108, 258); ctx.lineTo(108, 370);
+  ctx.stroke();
+  ctx.fillStyle = "#e0b24a";
+  ctx.beginPath();
+  ctx.arc(154, 404, 7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#5a371c";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // придверный коврик
+  ctx.fillStyle = "#6d3b2c";
+  ctx.beginPath();
+  ctx.ellipse(150, 624, 96, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(230,200,150,0.35)";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // пол
+  const floor = ctx.createLinearGradient(0, 536, 0, H);
+  floor.addColorStop(0, "#80603c");
+  floor.addColorStop(0.5, "#6f4f2f");
+  floor.addColorStop(1, "#573b22");
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, 536, W, H - 536);
+  ctx.fillStyle = "#3f2a17";
+  ctx.fillRect(0, 530, W, 8);
+  ctx.strokeStyle = "rgba(45, 28, 14, 0.35)";
+  ctx.lineWidth = 2;
+  for (const py of [570, 612, 656, 700]) {
+    ctx.beginPath();
+    ctx.moveTo(0, py);
+    ctx.lineTo(W, py);
+    ctx.stroke();
+  }
+  ctx.strokeStyle = "rgba(40, 25, 12, 0.22)";
+  ctx.lineWidth = 1.5;
+  for (let i = 0; i < 14; i++) {
+    const px = 30 + i * 98;
+    ctx.beginPath();
+    ctx.moveTo(px, 570);
+    ctx.lineTo(px - 16, 612);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(px + 42, 612);
+    ctx.lineTo(px + 24, 656);
+    ctx.stroke();
+  }
+  // ковёр в центре зала
+  ctx.fillStyle = "#7d342a";
+  ctx.beginPath();
+  ctx.ellipse(555, 652, 220, 34, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(235, 205, 150, 0.35)";
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.ellipse(555, 652, 192, 27, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // стеллажи с товарами
+  const categoryNames = ["СНАСТИ", "УДОЧКИ · КЕПКИ", "ШЛЯПЫ · ОДЕЖДА", "ОДЕЖДА · СТУЛЬЯ"];
+  for (let u = 0; u < 4; u++) {
+    const ur = shopUnitRect(u);
+    ctx.fillStyle = "rgba(20, 12, 8, 0.28)";
+    roundRect(ur.x + 5, ur.y + 8, ur.w, ur.h, 8);
+    ctx.fill();
+    ctx.fillStyle = "#3a2614";
+    roundRect(ur.x, ur.y, ur.w, ur.h, 8);
+    ctx.fill();
+    ctx.fillStyle = "#1f140b";
+    ctx.fillRect(ur.x + 5, ur.y + 22, ur.w - 10, ur.h - 28);
+    ctx.fillStyle = "#7a4d28";
+    ctx.fillRect(ur.x + 2, ur.y + 2, ur.w - 4, 18);
+    ctx.fillStyle = "#c89557";
+    ctx.fillRect(ur.x + 2, ur.y + 2, ur.w - 4, 2);
+    ctx.textAlign = "center";
+    ctx.font = "bold 9px Segoe UI, Arial";
+    ctx.fillStyle = "#f0dcb0";
+    ctx.fillText(categoryNames[u], ur.x + ur.w / 2, ur.y + 15);
+    // полки
+    for (const shelfY of [ur.y + 134, ur.y + 254]) {
+      ctx.fillStyle = "#8f6039";
+      ctx.fillRect(ur.x + 4, shelfY, ur.w - 8, 7);
+      ctx.fillStyle = "rgba(255, 225, 175, 0.3)";
+      ctx.fillRect(ur.x + 4, shelfY, ur.w - 8, 2);
+    }
+  }
+  // товары на полках
+  if (sp) {
+    for (const it of sp.items) {
+      const r = shopSlotRect(it.slot);
+      ctx.fillStyle = "#120d08";
+      roundRect(r.x, r.y, r.w, r.h, 4);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255, 225, 175, 0.06)";
+      roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 3);
+      ctx.fill();
+      if (it.taken || it.placed) {
+        ctx.strokeStyle = "rgba(140, 180, 140, 0.25)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(r.cx, r.y + 46, 14, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = "rgba(150, 220, 150, 0.55)";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(r.cx - 7, r.y + 46);
+        ctx.lineTo(r.cx - 1, r.y + 52);
+        ctx.lineTo(r.cx + 8, r.y + 40);
+        ctx.stroke();
+      } else {
+        const hover = game.hoverItem === it.slot && sp.phase === "idle";
+        if (hover) {
+          ctx.fillStyle = "rgba(255, 220, 130, 0.12)";
+          roundRect(r.x + 2, r.y + 2, r.w - 4, r.h - 4, 3);
+          ctx.fill();
+        }
+        drawShopItemIcon(it, r.cx, r.y + 43, 0.95);
+        ctx.textAlign = "center";
+        ctx.font = "bold 9.5px Segoe UI, Arial";
+        ctx.fillStyle = "#efe4ce";
+        ctx.fillText(it.short, r.cx, r.y + 84);
+        ctx.font = "9px Segoe UI, Arial";
+        ctx.fillStyle = "#c9b078";
+        ctx.fillText(`${it.price} ₽`, r.cx, r.y + 99);
+        if (hover) {
+          ctx.strokeStyle = "rgba(255, 226, 140, 0.95)";
+          ctx.lineWidth = 2.5;
+          roundRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2, 4);
+          ctx.stroke();
+        }
+      }
+    }
+  }
+
+  // удочка и ведро у входа у стены
+  if (sp && sp.gearPlaced) {
+    drawBucketAt(SHOP_GEAR.bucketX, SHOP_GEAR.bucketBaseY, true);
+    const img = rigImgs.rod, part = C.fisherman.rigParts.rod;
+    if (img && img.naturalWidth && part) {
+      ctx.save();
+      ctx.translate(SHOP_GEAR.rodX, SHOP_GEAR.rodY);
+      ctx.rotate(SHOP_GEAR.rodRot);
+      ctx.scale(C.fisherman.scale, C.fisherman.scale);
+      ctx.translate(-RIG.grip.x, -RIG.grip.y);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, part.x, part.y, part.w, part.h);
+      ctx.restore();
+    }
+  }
+
+  // продавец за прилавком
+  drawShopkeeper();
+
+  // прилавок
+  ctx.fillStyle = "rgba(20, 14, 8, 0.3)";
+  ctx.beginPath();
+  ctx.ellipse(1110, 650, 180, 13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const counterWood = ctx.createLinearGradient(0, 486, 0, 650);
+  counterWood.addColorStop(0, "#8c5c34");
+  counterWood.addColorStop(0.6, "#704726");
+  counterWood.addColorStop(1, "#4f3119");
+  ctx.fillStyle = counterWood;
+  roundRect(942, 486, 338, 164, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#3b2513";
+  ctx.lineWidth = 3;
+  roundRect(942, 486, 338, 164, 4);
+  ctx.stroke();
+  for (let i = 0; i < 3; i++) {
+    const px = 952 + i * 110;
+    ctx.fillStyle = "rgba(35, 20, 10, 0.35)";
+    ctx.fillRect(px, 500, 98, 132);
+    ctx.strokeStyle = "rgba(205, 155, 95, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px, 500, 98, 132);
+  }
+  // столешница
+  const topWood = ctx.createLinearGradient(0, 466, 0, 488);
+  topWood.addColorStop(0, "#d4a36a");
+  topWood.addColorStop(0.45, "#b5804c");
+  topWood.addColorStop(1, "#855830");
+  ctx.fillStyle = topWood;
+  roundRect(934, 466, 346, 22, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#3b2513";
+  ctx.lineWidth = 2;
+  roundRect(934, 466, 346, 22, 4);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 232, 190, 0.35)";
+  ctx.fillRect(940, 469, 334, 3);
+
+  // касса
+  const regX = 1066;
+  ctx.fillStyle = "#3d454e";
+  roundRect(regX, 430, 88, 40, 6);
+  ctx.fill();
+  ctx.strokeStyle = "#1f252b";
+  ctx.lineWidth = 2.5;
+  roundRect(regX, 430, 88, 40, 6);
+  ctx.stroke();
+  ctx.fillStyle = "#b9cbc0";
+  roundRect(regX + 8, 436, 44, 16, 3);
+  ctx.fill();
+  ctx.fillStyle = "#203228";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 10px Segoe UI, Arial";
+  ctx.fillText(`${shopTotal()} ₽`, regX + 30, 445);
+  ctx.textBaseline = "alphabetic";
+  // клавиши кассы
+  for (let ry = 0; ry < 2; ry++) {
+    for (let rx = 0; rx < 4; rx++) {
+      ctx.fillStyle = "#89949f";
+      ctx.fillRect(regX + 6 + rx * 9, 455 + ry * 6, 6, 4);
+    }
+  }
+  ctx.fillStyle = "#2c3238";
+  roundRect(regX + 56, 438, 26, 14, 2);
+  ctx.fill();
+  ctx.fillStyle = "#c9d6cf";
+  ctx.fillRect(regX + 59, 441, 20, 5);
+
+  // товары, положенные на кассу
+  if (sp) {
+    sp.counterItems.forEach((it, i) => {
+      const pos = shopCounterItemPos(i);
+      ctx.fillStyle = "rgba(20, 12, 6, 0.25)";
+      ctx.beginPath();
+      ctx.ellipse(pos.x, pos.y + 12, 11, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      drawShopItemIcon(it, pos.x, pos.y, 0.52);
+    });
+  }
+}
+
+function drawShopCarriedItem() {
+  const sp = game.shop;
+  if (!sp || !sp.carried || !sp.carryPoint) return;
+  drawShopItemIcon(sp.carried, sp.carryPoint.x, sp.carryPoint.y, 0.82);
+}
+
+function drawShopHud() {
+  const sp = game.shop;
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 20, 30, 0.56)";
+  roundRect(24, 22, 286, 52, 14);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.font = "bold 20px Segoe UI, Arial";
+  ctx.fillText("Магазин «Рыболов»", 44, 55);
+
+  const count = sp ? sp.counterItems.length : 0;
+  ctx.fillStyle = "rgba(10, 20, 30, 0.56)";
+  roundRect(W - 314, 22, 290, 52, 14);
+  ctx.fill();
+  ctx.fillStyle = "#ffd98a";
+  ctx.textAlign = "right";
+  ctx.font = "bold 18px Segoe UI, Arial";
+  ctx.fillText(`На кассе: ${count} · ${shopTotal()} ₽`, W - 42, 55);
+
+  let hint = "";
+  if (sp) {
+    if (sp.phase === "idle") {
+      if (game.hoverItem >= 0 && sp.items[game.hoverItem]) {
+        const it = sp.items[game.hoverItem];
+        hint = `На кассу: ${it.name} — ${it.price} ₽`;
+      } else {
+        hint = "Клик по товару — персонаж отнесёт его на кассу";
+      }
+    } else if (sp.phase === "enter") hint = "Входит в магазин…";
+    else if (sp.phase === "turnLeft" || sp.phase === "placeGear" || sp.phase === "turnRight") hint = "Оставляет удочку и ведро у входа…";
+    else if (sp.phase === "walkToItem") hint = "Идёт к товару…";
+    else if (sp.phase === "pickItem") hint = "Берёт товар…";
+    else if (sp.phase === "carryToCounter") hint = "Несёт товар на кассу…";
+    else if (sp.phase === "placeOnCounter") hint = "Кладёт товар на кассу…";
+  }
+  if (hint) {
+    ctx.textAlign = "center";
+    ctx.font = "20px Segoe UI, Arial";
+    const tw = ctx.measureText(hint).width;
+    ctx.fillStyle = "rgba(10, 20, 30, 0.52)";
+    roundRect(W / 2 - tw / 2 - 18, H - 56, tw + 36, 38, 10);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(hint, W / 2, H - 30);
+  }
+  ctx.restore();
+}
+
 // ---------- ОБНОВЛЕНИЕ ----------
 function update(dt) {
   game.time += dt;
@@ -1322,6 +2076,8 @@ function update(dt) {
     updateLeave(dt);
   } else if (game.state === "village") {
     updateVillage(dt);
+  } else if (game.state === "shop") {
+    updateShop(dt);
   }
 
   if (game.bucketSplash > 0) {
@@ -2310,12 +3066,9 @@ function updateVillage(dt) {
     vl.phaseW += dt * 9.4;
     if (vl.offsetX >= VILLAGE_EXIT_X) {
       vl.offsetX = VILLAGE_EXIT_X;
-      vl.phase = "after";
       vl.handPoint = null;
-      game.rigPose = null;
-      game.rigMatrices = null;
-      game.rigTip = null;
       game.signHover = false;
+      enterShop();
       return;
     }
     setVillageWalkPose(vl);
@@ -2344,6 +3097,416 @@ function pointInShopSign(pt) {
   const r = shopSignRect();
   return pt.x >= r.x - 10 && pt.x <= r.x + r.w + r.tip + 10 &&
          pt.y >= r.y - 10 && pt.y <= r.y + r.h + 10;
+}
+
+// ---------- МАГАЗИН: ЛОГИКА И ТОВАРЫ ----------
+const SHOP_START_X = -330;   // входит слева за кадром
+const SHOP_HOME_X = -50;     // место у входа (центр ~254)
+const SHOP_COUNTER_X = 273;  // место у прилавка (центр ~900)
+const SHOP_SPEED = 145;      // скорость шага (полных px/с)
+const SHOP_GEAR = { bucketX: 196, bucketBaseY: 607, rodX: 170, rodY: 606, rodRot: -0.95 };
+
+const SHOP_ITEMS = [
+  { name: "Прикормка", short: "Прикормка", kind: "bait", price: 25 },
+  { name: "Крючок №1", short: "Крючок №1", kind: "hook", n: 1, price: 15 },
+  { name: "Крючок №2", short: "Крючок №2", kind: "hook", n: 2, price: 20 },
+  { name: "Крючок №3", short: "Крючок №3", kind: "hook", n: 3, price: 25 },
+  { name: "Удочка «Бамбук»", short: "Бамбук", kind: "rod", color: "#b98a4e", price: 180 },
+  { name: "Удочка «Карбон»", short: "Карбон", kind: "rod", color: "#3b4652", price: 420 },
+  { name: "Кепка рыбака", short: "Кепка", kind: "cap", color: "#647c3d", price: 120 },
+  { name: "Кепка синяя", short: "Кепка синяя", kind: "cap", color: "#3e5f82", price: 120 },
+  { name: "Шляпа соломенная", short: "Шляпа", kind: "hat", color: "#e2c277", price: 160 },
+  { name: "Шляпа рыбацкая", short: "Шляпа рыбац.", kind: "hat", color: "#7c6a4b", price: 210 },
+  { name: "Рубашка клетчатая", short: "Рубашка", kind: "shirt", color: "#b2432e", price: 240 },
+  { name: "Футболка белая", short: "Футболка", kind: "tshirt", color: "#efeae0", price: 110 },
+  { name: "Дождевик жёлтый", short: "Дождевик", kind: "raincoat", color: "#e2c03a", price: 260 },
+  { name: "Штаны рабочие", short: "Штаны", kind: "pants", color: "#3f5877", price: 190 },
+  { name: "Стул складной", short: "Стул складной", kind: "chair", style: "folding", price: 150 },
+  { name: "Стул деревянный", short: "Стул дерев.", kind: "chair", style: "wood", price: 220 }
+];
+
+function shopUnitRect(unit) {
+  const ux = 276 + unit * 148;
+  return { x: ux, y: 268, w: 144, h: 268 };
+}
+
+function shopSlotRect(i) {
+  const unit = Math.floor(i / 4), sub = i % 4;
+  const col = sub % 2, row = Math.floor(sub / 2);
+  const u = shopUnitRect(unit);
+  const sx = u.x + 5 + col * 70;
+  const sy = 292 + row * 120;
+  return { x: sx, y: sy, w: 64, h: 112, cx: sx + 32, cy: sy + 56, row, col, unit };
+}
+
+function shopCounterItemPos(i) {
+  const col = i % 4, row = Math.floor(i / 4);
+  return { x: 966 + col * 23, y: 458 - row * 20 };
+}
+
+function shopTotal() {
+  return game.shop ? game.shop.counterItems.reduce((s, it) => s + it.price, 0) : 0;
+}
+
+function shopItemAtPoint(pt) {
+  const sp = game.shop;
+  if (game.state !== "shop" || !sp || sp.phase !== "idle") return -1;
+  for (let i = 0; i < sp.items.length; i++) {
+    const it = sp.items[i];
+    if (it.taken || it.placed) continue;
+    const r = shopSlotRect(it.slot);
+    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+function enterShop() {
+  game.scene = "shop";
+  game.cityHover = false;
+  game.hoverBucket = false;
+  game.signHover = false;
+  game.hoverItem = -1;
+  game.stow = null;
+  game.cabinetOpen = 0;
+  game.bucketSplash = 0;
+  game.bobber = null;
+  game.hangingFish = null;
+  game.returnWalk = null;
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
+  setState("shop");
+  game.shop = {
+    phase: "enter",
+    t: 0,
+    offsetX: SHOP_START_X,
+    phaseW: 0,
+    gearPlaced: false,
+    bucketHand: null,
+    bucketSwing: 0,
+    items: SHOP_ITEMS.map((it, i) => ({ ...it, slot: i, taken: false, placed: false })),
+    counterItems: [],
+    carried: null,
+    carryPoint: null,
+    targetItem: -1,
+    targetOffset: 0,
+    walkLeft: false
+  };
+  updateShop(0);
+}
+
+function setShopPose(pose) {
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  return built;
+}
+
+function setShopWalkPose(sp, facingLeft) {
+  const swing = Math.sin(sp.phaseW);
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: !!facingLeft,
+    hipDrop: 0.9 * Math.abs(Math.cos(sp.phaseW)) * 0.8 + 0.4,
+    lean0: 3,
+    bend1: 1,
+    bend2: 0.5,
+    headTilt: 0,
+    armR: sp.carried ? -34 + swing * 2 : swing * 7,
+    elbowR: sp.carried ? -32 : -8,
+    armL: sp.carried ? -8 - swing * 8 : -swing * 7,
+    elbowL: -8,
+    rod: 0,
+    phase: sp.phaseW,
+    stepAmp: 0.85
+  };
+  const built = setShopPose(pose);
+  if (sp.carried) {
+    const h = rigHandPoint(pose, built.matrices);
+    sp.carryPoint = { x: h.x, y: h.y - 2 };
+  }
+}
+
+function setShopIdlePose(sp) {
+  const breath = Math.sin(sp.t * 1.8) * 0.5;
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + breath * 0.2,
+    lean0: 1.8,
+    bend1: 0.8,
+    bend2: 0.4,
+    headTilt: 0,
+    armR: 0,
+    elbowR: 0,
+    armL: 0,
+    elbowL: 0,
+    rod: 0,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  setShopPose(pose);
+}
+
+function setShopGearStandPose(sp, faceScaleX) {
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: true,
+    faceScaleX,
+    hipDrop: 0.4,
+    lean0: 2,
+    bend1: 1,
+    bend2: 0.5,
+    headTilt: 0,
+    armR: -30,
+    elbowR: -25,
+    armL: -14,
+    elbowL: -16,
+    rod: -90,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = rigLeftHandPoint(pose, built.matrices);
+  sp.bucketSwing = 0;
+}
+
+function startShopPick(index) {
+  const sp = game.shop;
+  if (game.state !== "shop" || !sp || sp.phase !== "idle") return;
+  const it = sp.items[index];
+  if (!it || it.taken || it.placed) return;
+  const slot = shopSlotRect(it.slot);
+  sp.targetItem = index;
+  sp.targetOffset = (slot.cx - C.fisherman.x) / C.fisherman.scale;
+  sp.walkLeft = sp.targetOffset < sp.offsetX;
+  sp.phase = "walkToItem";
+  sp.t = 0;
+  sp.phaseW = 0;
+  sp.carried = null;
+  sp.carryPoint = null;
+}
+
+function updateShop(dt) {
+  const sp = game.shop;
+  if (!sp) return;
+
+  if (sp.phase === "enter") {
+    if (dt > 0) {
+      sp.offsetX += SHOP_SPEED * dt;
+      sp.phaseW += dt * 9.4;
+      if (sp.offsetX >= SHOP_HOME_X) {
+        sp.offsetX = SHOP_HOME_X;
+        sp.phase = "turnLeft";
+        sp.t = 0;
+        sp.phaseW = 0;
+      }
+    }
+    if (sp.phase === "enter") {
+      const swing = Math.sin(sp.phaseW);
+      const pose = {
+        offsetX: sp.offsetX,
+        facingLeft: false,
+        hipDrop: 0.9 * Math.abs(Math.cos(sp.phaseW)) * 0.85 + 0.4,
+        lean0: 3, bend1: 1, bend2: 0.5, headTilt: 0,
+        armR: -30, elbowR: -25,
+        armL: -14 + swing * 4, elbowL: -16,
+        rod: -90,
+        phase: sp.phaseW, stepAmp: 0.85
+      };
+      const built = setShopPose(pose);
+      sp.bucketHand = rigLeftHandPoint(pose, built.matrices);
+      sp.bucketSwing = swing * 0.06;
+    } else {
+      setShopGearStandPose(sp, 1);
+    }
+  } else if (sp.phase === "turnLeft") {
+    const dur = 0.22;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    setShopGearStandPose(sp, Math.cos(Math.PI * p));
+    if (p >= 1) {
+      sp.phase = "placeGear";
+      sp.t = 0;
+    }
+  } else if (sp.phase === "placeGear") {
+    // Наклоняется к стене у входа и ставит удочку и ведро
+    const dur = 1.0;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    const T1 = 0.45, T2 = 0.62;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    if (p >= T1 && !sp.gearPlaced) {
+      sp.gearPlaced = true;
+      sp.bucketHand = null;
+    }
+    const pose = {
+      offsetX: SHOP_HOME_X,
+      facingLeft: true,
+      hipDrop: 0.4 + 24 * bend,
+      lean0: 2 + 40 * bend,
+      bend1: 1 + 8 * bend,
+      bend2: 0.5 + 4 * bend,
+      headTilt: 3 * bend,
+      armR: -30 - 18 * bend,
+      elbowR: -25 + 10 * bend,
+      armL: -14 - 26 * bend,
+      elbowL: -16 + 6 * bend,
+      rod: -90,
+      phase: 0,
+      stepAmp: 0.04
+    };
+    const built = setShopPose(pose);
+    if (!sp.gearPlaced) {
+      sp.bucketHand = rigLeftHandPoint(pose, built.matrices);
+      sp.bucketSwing = 0;
+    }
+    if (p >= 1) {
+      sp.phase = "turnRight";
+      sp.t = 0;
+    }
+  } else if (sp.phase === "turnRight") {
+    const dur = 0.22;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    const pose = {
+      offsetX: SHOP_HOME_X,
+      facingLeft: false,
+      faceScaleX: -Math.cos(Math.PI * p),
+      hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
+      armR: 0, elbowR: 0, armL: 0, elbowL: 0,
+      rod: 0,
+      phase: 0, stepAmp: 0.04
+    };
+    setShopPose(pose);
+    if (p >= 1) {
+      sp.phase = "idle";
+      sp.t = 0;
+    }
+  } else if (sp.phase === "idle") {
+    sp.t += dt;
+    setShopIdlePose(sp);
+  } else if (sp.phase === "walkToItem") {
+    sp.t += dt;
+    sp.phaseW += dt * 9.4;
+    const target = sp.targetOffset;
+    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+    setShopWalkPose(sp, sp.walkLeft);
+    if (Math.abs(sp.offsetX - target) < 0.5) {
+      sp.offsetX = target;
+      sp.phase = "pickItem";
+      sp.t = 0;
+      sp.phaseW = 0;
+    }
+  } else if (sp.phase === "pickItem") {
+    // Подходит к полке, наклоняется/тянется и берёт предмет
+    const dur = 0.75;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    const item = sp.items[sp.targetItem];
+    const slot = shopSlotRect(item.slot);
+    const topRow = slot.row === 0;
+    const T1 = 0.42, T2 = 0.62;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    const pose = topRow
+      ? {
+          offsetX: sp.offsetX, facingLeft: false,
+          hipDrop: 0.4 + 3 * bend, lean0: 2 + 14 * bend, bend1: 1 + 4 * bend, bend2: 0.5 + 2 * bend,
+          headTilt: -2 * bend,
+          armR: -25 - 55 * bend, elbowR: -20 - 30 * bend,
+          armL: -8 - 14 * bend, elbowL: -8 - 10 * bend,
+          rod: 0, phase: 0, stepAmp: 0.05
+        }
+      : {
+          offsetX: sp.offsetX, facingLeft: false,
+          hipDrop: 0.4 + 18 * bend, lean0: 2 + 36 * bend, bend1: 1 + 8 * bend, bend2: 0.5 + 4 * bend,
+          headTilt: 3 * bend,
+          armR: -25 - 25 * bend, elbowR: -20 - 20 * bend,
+          armL: -8 - 8 * bend, elbowL: -8 - 8 * bend,
+          rod: 0, phase: 0, stepAmp: 0.05
+        };
+    const built = setShopPose(pose);
+    if (p >= T1 && !item.taken && !sp.carried) {
+      item.taken = true;
+      sp.carried = item;
+    }
+    if (sp.carried) {
+      const h = rigHandPoint(pose, built.matrices);
+      sp.carryPoint = { x: h.x, y: h.y - 2 };
+    }
+    if (p >= 1) {
+      sp.phase = "carryToCounter";
+      sp.t = 0;
+      sp.phaseW = 0;
+      sp.walkLeft = SHOP_COUNTER_X < sp.offsetX;
+    }
+  } else if (sp.phase === "carryToCounter") {
+    sp.t += dt;
+    sp.phaseW += dt * 9.4;
+    const target = SHOP_COUNTER_X;
+    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+    setShopWalkPose(sp, sp.walkLeft);
+    if (Math.abs(sp.offsetX - target) < 0.5) {
+      sp.offsetX = target;
+      sp.phase = "placeOnCounter";
+      sp.t = 0;
+      sp.phaseW = 0;
+    }
+  } else if (sp.phase === "placeOnCounter") {
+    // Кладёт товар на кассу/прилавок
+    const dur = 0.75;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    const T1 = 0.52, T2 = 0.68;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    const pose = {
+      offsetX: sp.offsetX,
+      facingLeft: false,
+      hipDrop: 0.4 + 2 * bend,
+      lean0: 2 + 10 * bend,
+      bend1: 1 + 3 * bend,
+      bend2: 0.5 + 2 * bend,
+      headTilt: 1.5 * bend,
+      armR: -34 - 26 * bend,
+      elbowR: -30 - 15 * bend,
+      armL: -6 - 6 * bend,
+      elbowL: -8,
+      rod: 0,
+      phase: 0,
+      stepAmp: 0.05
+    };
+    const built = setShopPose(pose);
+    if (sp.carried) {
+      const h = rigHandPoint(pose, built.matrices);
+      sp.carryPoint = { x: h.x, y: h.y - 2 };
+    }
+    if (p >= T1 && sp.carried) {
+      const it = sp.carried;
+      sp.carried = null;
+      sp.carryPoint = null;
+      it.placed = true;
+      sp.counterItems.push(it);
+    }
+    if (p >= 1) {
+      sp.phase = "idle";
+      sp.t = 0;
+    }
+  }
 }
 
 // Геометрия мини-игры «рыбка в белой зоне» (панель в нижней части экрана)
@@ -4654,6 +5817,10 @@ function fishermanScreenX() {
     if (!game.village || game.village.phase === "after" || !game.rigPose) return null;
     return f.x + game.village.offsetX * f.scale;
   }
+  if (game.state === "shop") {
+    if (!game.shop || !game.rigPose) return null;
+    return f.x + game.shop.offsetX * f.scale;
+  }
   if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && game.rigPose) {
     return f.x + game.rigPose.offsetX * f.scale;
   }
@@ -5091,7 +6258,9 @@ function drawRigFisherman() {
     drawFacePixels(0, 0, expr, blink && (expr === "neutral" || expr === "focus" || expr === "sad"));
     ctx.restore();
   }
-  if (!(game.stow && game.stow.rodDown)) drawRigPart(M.rod, "rod");
+  const hideRod = (game.stow && game.stow.rodDown) ||
+    (game.scene === "shop" && game.shop && game.shop.gearPlaced);
+  if (!hideRod) drawRigPart(M.rod, "rod");
   drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
   return true;
 }
@@ -5667,6 +6836,9 @@ function drawCarriedBucket() {
   } else if (game.scene === "village" && game.village && game.village.phase !== "after" && game.village.handPoint) {
     h = game.village.handPoint;
     swing = game.village.bucketSwing || 0;
+  } else if (game.scene === "shop" && game.shop && !game.shop.gearPlaced && game.shop.bucketHand) {
+    h = game.shop.bucketHand;
+    swing = game.shop.bucketSwing || 0;
   }
   if (!h) return;
   ctx.save();
@@ -5887,7 +7059,10 @@ function roundRect(x, y, w, h, r) {
 function render() {
   ctx.clearRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = false;
-  if (game.scene === "village") {
+  if (game.scene === "shop") {
+    drawShopScene();
+    drawFishermanShadow();
+  } else if (game.scene === "village") {
     drawVillageScene();
     drawFishermanShadow();
   } else {
@@ -5899,7 +7074,7 @@ function render() {
     drawLyingRod();
   }
 
-  if (game.state === "village") {
+  if (game.state === "village" || game.state === "shop") {
     if (rigReady() && game.rigPose && game.rigMatrices) drawRigFisherman();
   } else if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
@@ -5938,7 +7113,10 @@ function render() {
   drawHangingFish();
   drawStowOverlay();
   drawCarriedBucket();
-  if (game.scene === "village") {
+  if (game.scene === "shop") {
+    drawShopCarriedItem();
+    drawShopHud();
+  } else if (game.scene === "village") {
     drawVillageHud();
   } else {
     drawLostFx();
@@ -5974,6 +7152,8 @@ function updateHover(pt) {
   const overCity = game.scene === "fishing" && game.state === "idle" && pointInCityTab(pt);
   const overSign = game.scene === "village" && game.state === "village" && game.village &&
     game.village.phase === "idle" && pointInShopSign(pt);
+  const shopIdx = shopItemAtPoint(pt);
+  const overShopItem = shopIdx >= 0;
   const st = game.stow;
   const invOpen = st && st.invOpen !== false;
   const clickClose = bucketSeated() && (bucketFull()
@@ -5982,7 +7162,8 @@ function updateHover(pt) {
   game.hoverBucket = overBucket;
   game.cityHover = overCity;
   game.signHover = overSign;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overSign) ? "pointer" : "default";
+  game.hoverItem = overShopItem ? shopIdx : -1;
+  canvas.style.cursor = (overBucket || overCity || clickClose || overSign || overShopItem) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -6014,6 +7195,14 @@ canvas.addEventListener("pointerdown", (e) => {
   if (game.state === "village") {
     if (game.village && game.village.phase === "idle" && pointInShopSign(pt)) {
       startVillageLeave();
+    }
+    updateHover(pt);
+    return;
+  }
+  if (game.state === "shop") {
+    if (game.shop && game.shop.phase === "idle") {
+      const idx = shopItemAtPoint(pt);
+      if (idx >= 0) startShopPick(idx);
     }
     updateHover(pt);
     return;
@@ -6051,6 +7240,7 @@ canvas.addEventListener("pointerleave", () => {
   game.hoverBucket = false;
   game.cityHover = false;
   game.signHover = false;
+  game.hoverItem = -1;
   canvas.style.cursor = "default";
 });
 window.addEventListener("pointerup", () => { game.zoneHold = false; });
