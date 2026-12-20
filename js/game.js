@@ -333,7 +333,10 @@ function cast() {
     targetX: 0,
     targetY: C.scene.bobberY,
     launched: false,
-    launchTime: 0
+    launchTime: 0,
+    angle: 0,      // угол вращения поплавка в полёте (полный оборот 360°)
+    waterT: 0,     // время после приводнения (для погружения и всплытия)
+    inWater: false
   };
   setState("casting");
 }
@@ -441,6 +444,7 @@ function update(dt) {
   }
 
   const b = game.bobber;
+  if (b && b.inWater) b.waterT = (b.waterT || 0) + dt;
 
   if (game.state === "intro") {
     updateIntro(dt);
@@ -470,17 +474,27 @@ function update(dt) {
         b.y = tip.y;
         b.launched = true;
         b.launchTime = game.stateTime;
+        b.angle = 0;
+        b.waterT = 0;
+        b.inWater = false;
       }
     } else {
       // Реалистичный полёт по параболе: постоянная горизонтальная скорость,
-      // вертикальная под гравитацией; место падения — пересечение с уровнем воды
+      // вертикальная под гравитацией; место падения — пересечение с уровнем воды.
+      // Поплавок за время полёта делает полный оборот 360° и к воде подходит вертикально.
       const ft = game.stateTime - b.launchTime;
       const t = Math.min(ft, b.flightTime);
       b.x = b.startX + b.vx * t;
       b.y = b.startY + b.vy * t + 0.5 * b.gravity * t * t;
+      const flyP = Math.min(1, ft / b.flightTime);
+      const spinP = Math.min(1, flyP / 0.82);
+      b.angle = Math.PI * 2 * easeInOutQuad(spinP);
       if (ft >= b.flightTime) {
         b.x = b.targetX;
         b.y = b.targetY;
+        b.angle = 0;
+        b.inWater = true;
+        b.waterT = 0;
         game.waitFor = rand(C.fishing.minWait, C.fishing.maxWait);
         addRipple(b.x, b.y, 45, 0.6);
         setState("waiting");
@@ -3422,16 +3436,20 @@ function drawLineAndBobber() {
   const b = game.bobber;
   if (!b || !b.launched) return; // во время замаха лески ещё нет
   const tip = rodTip();
+  const bo = bobberWaterOffsets(b);
+  let by = b.y + bo.dip;
+  if (game.state === "waiting") by += Math.sin(game.time * 3) * 2.5 * Math.min(1, bo.wt);
+  else if (game.state === "biting") by += Math.sin(game.time * 28) * 3 + 2;
 
   // леска: изгибается при броске (отстаёт от поплавка) и плавно провисает на воде
   const bend = game.lineBend;
   const cx = (tip.x + b.x) / 2 + bend.x;
-  const cy = (tip.y + b.y) / 2 + bend.y;
+  const cy = (tip.y + by) / 2 + bend.y;
   ctx.strokeStyle = "rgba(255, 255, 255, 0.96)";
   ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(tip.x, tip.y);
-  ctx.quadraticCurveTo(cx, cy, b.x, b.y);
+  ctx.quadraticCurveTo(cx, cy, b.x, by);
   ctx.stroke();
 }
 
@@ -3449,61 +3467,85 @@ function drawBonuses() {
   ctx.globalAlpha = 1;
 }
 
+// Смещения поплавка и крючка после падения в воду: тонут и всплывают
+function bobberWaterOffsets(b) {
+  const inWater = game.state === "waiting" || game.state === "biting" || game.state === "reel";
+  const wt = inWater ? (b.waterT || 0) : 0;
+  return {
+    inWater,
+    wt,
+    dip: inWater ? 18 * Math.exp(-wt * 3.8) * Math.sin(wt * 10) : 0,
+    hookDip: inWater ? 20 * Math.exp(-wt * 3.2) * Math.sin(wt * 8.5) : 0
+  };
+}
+
 function drawBobber() {
   const b = game.bobber;
   if (!b || !b.launched) return;
 
-  let y = b.y;
+  const bo = bobberWaterOffsets(b);
+  let y = b.y + bo.dip;
   if (game.state === "waiting") {
-    y += Math.sin(game.time * 3) * 2.5;
+    y += Math.sin(game.time * 3) * 2.5 * Math.min(1, bo.wt);
   } else if (game.state === "biting") {
     y += Math.sin(game.time * 28) * 3 + 2;
   }
+  const angle = (!bo.inWater && game.state === "casting") ? (b.angle || 0) : 0;
+
+  ctx.save();
+  ctx.translate(b.x, y);
+  ctx.rotate(angle);
 
   // поплавок (дорисованный спрайт assets/bobber.png)
-  const inWater = game.state === "waiting" || game.state === "biting" || game.state === "reel";
-  let bobberBottom = y + 10;
+  let bobberBottom = 10;
   if (bobberReady && bobberImg.naturalWidth > 0) {
     const bb = C.fisherman.bobber;
     const sc = bb.scale || 3;
     const bw = bb.width * sc;
     const bh = bb.height * sc;
-    ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(bobberImg, Math.round(b.x - bw / 2), Math.round(y - bh / 2), bw, bh);
-    ctx.restore();
-    bobberBottom = y + bh / 2;
+    ctx.drawImage(bobberImg, Math.round(-bw / 2), Math.round(-bh / 2), bw, bh);
+    bobberBottom = bh / 2;
   } else {
     // запасной вариант, если картинки поплавка нет
     ctx.fillStyle = "#e33b2e";
     ctx.beginPath();
-    ctx.arc(b.x, y, 9, 0, Math.PI * 2);
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.arc(b.x, y + 4, 6, 0, Math.PI);
+    ctx.arc(0, 4, 6, 0, Math.PI);
     ctx.fill();
     ctx.strokeStyle = "rgba(0,0,0,0.5)";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(b.x, y - 9);
-    ctx.lineTo(b.x, y - 20);
+    ctx.moveTo(0, -9);
+    ctx.lineTo(0, -20);
     ctx.stroke();
-    bobberBottom = y + 10;
+    bobberBottom = 10;
   }
 
-  // крючок на леске под поплавком (дорисованный спрайт assets/hook.png)
+  // крючок на леске под поплавком; при погружении опускается и всплывает
   if (hookReady && hookImg.naturalWidth > 0) {
     const hk = C.fisherman.hook;
     const sc = hk.scale || 3;
     const hw = hk.width * sc;
     const hh = hk.height * sc;
+    if (Math.abs(bo.hookDip) > 0.4) {
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, bobberBottom - 2);
+      ctx.lineTo(0, bobberBottom - 2 + bo.hookDip);
+      ctx.stroke();
+    }
     ctx.save();
     ctx.imageSmoothingEnabled = false;
-    ctx.globalAlpha = inWater ? 0.55 : 1;
-    ctx.drawImage(hookImg, Math.round(b.x - hw / 2), Math.round(bobberBottom - 2), hw, hh);
+    ctx.globalAlpha = bo.inWater ? 0.55 : 1;
+    ctx.drawImage(hookImg, Math.round(-hw / 2), Math.round(bobberBottom - 2 + bo.hookDip), hw, hh);
     ctx.restore();
   }
+  ctx.restore();
 
   // «!» при поклёвке
   if (game.state === "biting") {
