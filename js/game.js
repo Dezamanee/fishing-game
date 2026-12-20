@@ -2951,7 +2951,11 @@ function buildRig(pose) {
     const ax = grip.x + (backPoint.x - grip.x) * backK;
     const ay = grip.y + (backPoint.y - grip.y) * backK;
     const backAngle = pose.rodBackAngle != null ? pose.rodBackAngle : ROD_BACK_DEG;
-    const ang = pose.rod + (backAngle - pose.rod) * backK;
+    // Наклон корпуса (lean0 + bend1): удочка за спиной поворачивается вместе со спиной,
+    // поэтому при наклоне прилегает к ней, а не остаётся вертикальной.
+    const torsoDeg = Math.atan2(backMid[1], backMid[0]) * 180 / Math.PI;
+    const backAngleFollowing = backAngle + (torsoDeg - 3);
+    const ang = pose.rod + (backAngleFollowing - pose.rod) * backK;
     rod = mMul(mMul(mTrans(ax, ay), mRot(ang)), mTrans(-RIG.grip.x, -RIG.grip.y));
   } else {
     rod = mMul(mMul(mTrans(grip.x, grip.y), mRot(pose.rod)), mTrans(-RIG.grip.x, -RIG.grip.y));
