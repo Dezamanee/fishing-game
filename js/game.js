@@ -179,6 +179,7 @@ const game = {
   caught: 0,
   lastCatch: null,
   message: null,        // { text, color, left }
+  face: { blinkLeft: 0, nextBlink: 2.0, surpriseT: 0, happyT: 0 }, // мимика: моргание, удивление, радость
   lostFx: null,         // анимация промаха/схода рыбы { kind, x, y, color, t, dur, drops }
   reaction: null,       // реакция рыбака на промах/сход { kind, t, dur }
   ripples: [],
@@ -306,6 +307,141 @@ function showMessage(text, color, seconds) {
   game.message = { text, color: color || "#ffffff", left: seconds };
 }
 
+// ---------- МИМИКА ПЕРСОНАЖА ----------
+function updateFace(dt) {
+  const fc = game.face;
+  if (!fc || dt <= 0) return;
+  fc.nextBlink -= dt;
+  if (fc.nextBlink <= 0) {
+    fc.blinkLeft = 0.14;
+    // иногда моргает дважды подряд
+    fc.nextBlink = Math.random() < 0.2 ? rand(0.24, 0.34) : rand(2.0, 5.0);
+  }
+  if (fc.blinkLeft > 0) fc.blinkLeft = Math.max(0, fc.blinkLeft - dt);
+  if (fc.surpriseT > 0) {
+    fc.surpriseT = Math.max(0, fc.surpriseT - dt);
+    if (fc.surpriseT === 0 && (game.state === "result" || game.state === "bucket")) {
+      fc.happyT = Math.max(fc.happyT, 1.6);
+    }
+  }
+  if (fc.happyT > 0) fc.happyT = Math.max(0, fc.happyT - dt);
+}
+
+function getFaceExpression() {
+  const fc = game.face || { blinkLeft: 0, surpriseT: 0, happyT: 0 };
+  if (fc.surpriseT > 0) return "surprise";
+  if (fc.happyT > 0) return "happy";
+  if (game.reaction && (game.reaction.kind === "missed" || game.reaction.kind === "escape")) return "sad";
+  if (game.state === "reel") return "focus";
+  if (game.state === "biting") return "alert";
+  return "neutral";
+}
+
+// Пиксельная мимика поверх головы. offX/offY — смещение кадра (0 для рига, 96/56 для полного спрайта).
+function drawFacePixels(offX, offY, expr, blink) {
+  const BX = 14 + offX, BY = 33 + offY;
+  const R = (x, y, w, h, c) => { ctx.fillStyle = c; ctx.fillRect(BX + x, BY + y, w, h); };
+  const SKIN = "#EFBB8B", SHADE = "#D69A6B", BROW = "#3A2A20", WHITE = "#FCFAF0";
+  const PUPIL = "#201A15", LINE = "#795339", DARK = "#393330", BEARD = "#A49A86";
+
+  // Стираем исходные бровь и глаз, восстанавливая цвет кожи
+  const clearEye = () => {
+    R(10, 14, 2, 4, SHADE);
+    R(12, 14, 4, 4, SHADE);
+    R(16, 14, 3, 4, SKIN);
+  };
+  const brow = (style) => {
+    if (style === "neutral") R(10, 14, 8, 1, BROW);
+    else if (style === "up") R(10, 12, 8, 1, BROW);
+    else if (style === "happy") R(10, 13, 8, 1, BROW);
+    else if (style === "focus") { R(10, 13, 4, 1, BROW); R(14, 14, 4, 1, BROW); }
+    else if (style === "sad") { R(10, 15, 3, 1, BROW); R(13, 13, 5, 1, BROW); }
+  };
+
+  if (expr === "neutral") {
+    if (!blink) return;
+    clearEye();
+    brow("neutral");
+    R(11, 16, 6, 1, BROW);
+    return;
+  }
+
+  if (expr === "alert") {
+    clearEye();
+    brow("up");
+    R(11, 13, 6, 1, LINE);
+    R(11, 14, 6, 3, WHITE);
+    R(14, 15, 3, 2, PUPIL);
+    R(15, 15, 1, 1, "#FFFFFF");
+    R(14, 20, 3, 2, PUPIL);
+    R(15, 21, 1, 1, "#7A2E2A");
+    return;
+  }
+
+  if (expr === "surprise") {
+    clearEye();
+    brow("up");
+    R(11, 13, 6, 1, LINE);
+    R(11, 14, 6, 4, WHITE);
+    R(14, 15, 2, 2, PUPIL);
+    R(15, 15, 1, 1, "#FFFFFF");
+    // широко открытый рот «О»
+    R(14, 19, 3, 3, PUPIL);
+    R(15, 20, 1, 1, "#8C3B35");
+    // поднятые от удивления брови-морщинки на лбу
+    R(12, 10, 5, 1, "rgba(58,42,32,0.55)");
+    return;
+  }
+
+  if (expr === "happy") {
+    clearEye();
+    brow("happy");
+    // прищуренный довольный глаз
+    R(11, 16, 1, 1, BROW);
+    R(12, 15, 4, 1, BROW);
+    R(16, 16, 1, 1, BROW);
+    // улыбка
+    R(13, 20, 1, 1, DARK);
+    R(14, 21, 3, 1, DARK);
+    R(17, 20, 1, 1, DARK);
+    return;
+  }
+
+  if (expr === "focus") {
+    if (blink) {
+      clearEye();
+      brow("focus");
+      R(11, 16, 6, 1, BROW);
+    } else {
+      clearEye();
+      brow("focus");
+      R(11, 15, 1, 2, LINE);
+      R(12, 16, 4, 1, WHITE);
+      R(15, 16, 2, 1, PUPIL);
+    }
+    // напряжённо сжатые губы
+    R(13, 21, 4, 1, DARK);
+    return;
+  }
+
+  if (expr === "sad") {
+    clearEye();
+    brow("sad");
+    if (blink) {
+      R(11, 16, 6, 1, BROW);
+    } else {
+      R(11, 15, 1, 2, LINE);
+      R(12, 15, 5, 2, WHITE);
+      R(14, 16, 2, 2, PUPIL);
+    }
+    // опечаленный рот: уголки вниз
+    R(14, 21, 3, 1, BEARD);
+    R(14, 20, 3, 1, DARK);
+    R(13, 21, 1, 1, DARK);
+    R(17, 21, 1, 1, DARK);
+  }
+}
+
 function pickFish() {
   let r = Math.random() * fishTotalChance;
   for (const f of C.fish) {
@@ -324,6 +460,8 @@ function cast() {
   game.hangingFish = null;
   game.returnWalk = null;
   game.stow = null;
+  game.face.happyT = 0;
+  game.face.surpriseT = 0;
   game.bucketSplash = 0;
   game.standX = 0;
   game.rigPose = null;
@@ -354,6 +492,8 @@ function cast() {
 function startReel() {
   const f = C.fishing;
   game.zoneHold = false;
+  game.face.happyT = 0;
+  game.face.surpriseT = 0;
   game.reel = {
     fish: pickFish(),
     progress: f.progressStart,
@@ -392,9 +532,17 @@ function finishReel(success, reason) {
   if (success) {
     const fish = (r && r.fish) || pickFish();
     const weight = rand(fish.minWeight, fish.maxWeight);
+    const isBig = weight >= 1.5;
     game.caught += 1;
-    game.lastCatch = { name: fish.name, weight, color: fish.color };
-    showMessage(`${fish.name} — ${weight.toFixed(2)} кг!`, "#b8f28b", 1.8);
+    game.lastCatch = { name: fish.name, weight, color: fish.color, big: isBig };
+    showMessage(`${fish.name} — ${weight.toFixed(2)} кг!`, isBig ? "#ffe28a" : "#b8f28b", 1.8);
+    if (isBig) {
+      game.face.surpriseT = 2.8;
+      game.face.happyT = 0;
+    } else {
+      game.face.surpriseT = 0;
+      game.face.happyT = 1.8;
+    }
     addRipple(bx, by, 70, 0.7);
     game.hangingFish = { name: fish.name, color: fish.color, weight, t: 0 };
   } else {
@@ -1027,6 +1175,8 @@ function update(dt) {
   game.time += dt;
   game.stateTime += dt;
   const prevBob = game.bobber ? { x: game.bobber.x, y: game.bobber.y } : null;
+
+  updateFace(dt);
 
   if (game.message) {
     game.message.left -= dt;
@@ -4602,6 +4752,16 @@ function drawFullFisherman() {
     fr.index * fs.frameW, 0, fs.frameW, fs.frameH,
     dx + (game.standX || 0), dy, fs.frameW * s, fs.frameH * s
   );
+  // мимика поверх головы покадрового спрайта
+  const expr = getFaceExpression();
+  const blink = game.face && game.face.blinkLeft > 0;
+  if (expr !== "neutral" || blink) {
+    ctx.save();
+    ctx.translate(dx + (game.standX || 0), dy);
+    ctx.scale(s, s);
+    drawFacePixels(96, 56, expr, blink && (expr === "neutral" || expr === "focus" || expr === "sad"));
+    ctx.restore();
+  }
 }
 
 // Запасной вариант, если слоёв нет: одна картинка или нарисованный силуэт
@@ -4921,6 +5081,16 @@ function drawRigFisherman() {
   drawRigPart(M.backMid, "backMid");
   drawRigPart(M.backTop, "backTop");
   drawRigPart(M.head, "head");
+  // мимика поверх головы рига (в тех же координатах, что и часть head)
+  const expr = getFaceExpression();
+  const blink = game.face && game.face.blinkLeft > 0;
+  if (expr !== "neutral" || blink) {
+    ctx.save();
+    applyRigScreenBase(ctx);
+    ctx.transform(M.head[0], M.head[1], M.head[2], M.head[3], M.head[4], M.head[5]);
+    drawFacePixels(0, 0, expr, blink && (expr === "neutral" || expr === "focus" || expr === "sad"));
+    ctx.restore();
+  }
   if (!(game.stow && game.stow.rodDown)) drawRigPart(M.rod, "rod");
   drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
   return true;
