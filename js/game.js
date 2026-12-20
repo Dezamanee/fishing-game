@@ -981,9 +981,18 @@ function drawVillageFence(x1, x2, y) {
   ctx.restore();
 }
 
+// Указатель уменьшен и перенесён на задний план — на лужайку за дорогой
+const VILLAGE_SIGN_XFORM = { x: 948, y: 580, scale: 0.55, poleX: 910, baseY: 616 };
+
 function drawVillageSign() {
+  const tr = VILLAGE_SIGN_XFORM;
   const r = shopSignRect();
-  const poleX = 910, baseY = 616, topY = 342;
+  const poleX = tr.poleX, baseY = tr.baseY, topY = 342;
+  ctx.save();
+  ctx.translate(tr.x, tr.y);
+  ctx.scale(tr.scale, tr.scale);
+  ctx.translate(-tr.poleX, -tr.baseY);
+  ctx.globalAlpha = 0.94;
   // тень от столба
   ctx.fillStyle = "rgba(20, 30, 18, 0.28)";
   ctx.beginPath();
@@ -1082,6 +1091,7 @@ function drawVillageSign() {
   ctx.lineTo(x + w + tip - 8, y + h / 2);
   ctx.stroke();
   ctx.textBaseline = "alphabetic";
+  ctx.restore();
   ctx.restore();
 }
 
@@ -2265,6 +2275,9 @@ const RIG = {
   bootX: 13,
   bootY: 153
 };
+// Удочка за спиной: угол относительно локальных осей рига и точка крепления на поясе
+const ROD_BACK_DEG = -76;
+const ROD_BACK_ANCHOR = { x: 18, y: 100 };
 
 function mIdent() { return [1, 0, 0, 1, 0, 0]; }
 function mTrans(x, y) { return [1, 0, 0, 1, x, y]; }
@@ -2338,7 +2351,18 @@ function buildRig(pose) {
   const lLower = mAround(lUpper, RIG.elbowL, pose.elbowL);
 
   const grip = mApply(rLower, RIG.grip.x, RIG.grip.y);
-  const rod = mMul(mMul(mTrans(grip.x, grip.y), mRot(pose.rod)), mTrans(-RIG.grip.x, -RIG.grip.y));
+  const backK = Math.max(0, Math.min(1, pose.rodOnBack || 0));
+  let rod;
+  if (backK > 0) {
+    const backPoint = mApply(backMid, ROD_BACK_ANCHOR.x, ROD_BACK_ANCHOR.y);
+    const ax = grip.x + (backPoint.x - grip.x) * backK;
+    const ay = grip.y + (backPoint.y - grip.y) * backK;
+    const backAngle = pose.rodBackAngle != null ? pose.rodBackAngle : ROD_BACK_DEG;
+    const ang = pose.rod + (backAngle - pose.rod) * backK;
+    rod = mMul(mMul(mTrans(ax, ay), mRot(ang)), mTrans(-RIG.grip.x, -RIG.grip.y));
+  } else {
+    rod = mMul(mMul(mTrans(grip.x, grip.y), mRot(pose.rod)), mTrans(-RIG.grip.x, -RIG.grip.y));
+  }
   const tipFull = mApply(rod, RIG.tip.x, RIG.tip.y);
 
   const hipX = RIG.hip.x + pose.offsetX;
@@ -2933,19 +2957,23 @@ function updateLeave(dt) {
   if (!lv) return;
 
   if (lv.phase === "turn") {
-    // Плавно разворачивается из стойки влево, удочка остаётся в правой руке
-    const dur = 0.28;
+    // Разворачивается к городу и закидывает удочку на спину
+    const dur = 0.5;
     const p = Math.min(1, lv.t / dur);
     lv.t += dt;
     const e = easeInOutQuad(p);
+    const sling = easeInOutQuad(Math.max(0, Math.min(1, (p - 0.4) / 0.6)));
+    const lift = Math.sin(Math.PI * p) * e;
     const pose = mixStowPose(STOW_STAND_POSE, STOW_STAND_LEFT_POSE, 0);
     pose.facingLeft = true;
     pose.faceScaleX = Math.cos(Math.PI * p);
     pose.offsetX = 0;
-    // Удочка переходит в положение «через плечо» в правой руке
-    pose.armR = -30 * e;
-    pose.elbowR = -25 * e;
-    pose.rod = 3 - 93 * e;
+    // Правая рука поднимает удочку через плечо и отпускает её за спину
+    pose.armR = -34 * lift;
+    pose.elbowR = -26 * lift;
+    pose.rod = 3 + (ROD_BACK_DEG - 3) * e;
+    pose.rodBackAngle = ROD_BACK_DEG;
+    pose.rodOnBack = sling;
     pose.armL = -4 * e;
     pose.elbowL = -10 * e;
     const built = buildRig(pose);
@@ -2958,7 +2986,7 @@ function updateLeave(dt) {
       lv.phaseW = 0;
     }
   } else if (lv.phase === "toBucket") {
-    // Идёт с удочкой к ведру
+    // Идёт к ведру, удочка уже висит за спиной
     lv.t += dt;
     const target = LEAVE_PICK_X;
     const speed = 82;
@@ -2967,6 +2995,7 @@ function updateLeave(dt) {
     const settle = Math.min(1, remaining / 22);
     const amp = 0.3 + 0.7 * settle;
     lv.phaseW += dt * 9.2;
+    const swing = Math.sin(lv.phaseW);
     const pose = {
       offsetX: lv.offsetX,
       facingLeft: true,
@@ -2975,11 +3004,13 @@ function updateLeave(dt) {
       bend1: 0.8,
       bend2: 0.4,
       headTilt: 0,
-      armR: -30,
-      elbowR: -25,
-      armL: -4 + Math.sin(lv.phaseW) * 4,
+      armR: swing * 9 * amp,
+      elbowR: -8,
+      armL: -4 + swing * 4,
       elbowL: -10,
-      rod: -90,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
       phase: lv.phaseW,
       stepAmp: amp
     };
@@ -3013,11 +3044,13 @@ function updateLeave(dt) {
       bend1: 1 + 11 * bend,
       bend2: 0.5 + 5.5 * bend,
       headTilt: 4 * bend,
-      armR: -30,
-      elbowR: -25,
+      armR: 12 + 10 * bend,
+      elbowR: -10,
       armL: -4 - 14 * bend,
       elbowL: -10 - 20 * bend,
-      rod: -90,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
       phase: 0,
       stepAmp: 0.05
     };
@@ -3038,7 +3071,7 @@ function updateLeave(dt) {
       lv.offsetX = LEAVE_PICK_X;
     }
   } else if (lv.phase === "walkOff") {
-    // Уходит влево за кадр с удочкой в правой руке и ведром в левой
+    // Уходит влево за кадр: удочка на спине, ведро в левой руке
     lv.t += dt;
     const target = LEAVE_OFF_X;
     const speed = 88;
@@ -3053,11 +3086,13 @@ function updateLeave(dt) {
       bend1: 1,
       bend2: 0.5,
       headTilt: 0,
-      armR: -30,
-      elbowR: -25,
+      armR: swing * 10,
+      elbowR: -10,
       armL: -14 + swing * 4,
       elbowL: -16,
-      rod: -90,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
       phase: lv.phaseW,
       stepAmp: 0.9
     };
@@ -3117,11 +3152,13 @@ function setVillageWalkPose(vl) {
     bend1: 1,
     bend2: 0.5,
     headTilt: 0,
-    armR: -30,
-    elbowR: -25,
+    armR: swing * 10,
+    elbowR: -10,
     armL: -14 + swing * 4,
     elbowL: -16,
-    rod: -90,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
     phase: vl.phaseW,
     stepAmp: 0.9
   };
@@ -3135,6 +3172,8 @@ function setVillageWalkPose(vl) {
 
 function setVillageIdlePose(vl) {
   const breath = Math.sin(vl.t * 1.8) * 0.6;
+  // Остановился — плавно поворачивает голову к указателю «МАГАЗИН» справа
+  const look = easeInOutQuad(Math.min(1, vl.t / 0.45));
   const pose = {
     offsetX: vl.offsetX,
     facingLeft: false,
@@ -3142,12 +3181,14 @@ function setVillageIdlePose(vl) {
     lean0: 2,
     bend1: 1,
     bend2: 0.5,
-    headTilt: 0,
-    armR: -30,
-    elbowR: -25,
+    headTilt: 9 * look + breath * 0.25,
+    armR: 5,
+    elbowR: -10,
     armL: -14,
     elbowL: -16,
-    rod: -90,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
     phase: 0,
     stepAmp: 0.03
   };
@@ -3208,13 +3249,20 @@ function startVillageLeave() {
 
 // Точка попадания по табличке «МАГАЗИН»
 function shopSignRect() {
-  return { x: 798, y: 372, w: 204, h: 66, tip: 32 };
+  const t = VILLAGE_SIGN_XFORM;
+  return {
+    x: t.x + (798 - t.poleX) * t.scale,
+    y: t.y + (372 - t.baseY) * t.scale,
+    w: 204 * t.scale,
+    h: 66 * t.scale,
+    tip: 32 * t.scale
+  };
 }
 
 function pointInShopSign(pt) {
   const r = shopSignRect();
-  return pt.x >= r.x - 10 && pt.x <= r.x + r.w + r.tip + 10 &&
-         pt.y >= r.y - 10 && pt.y <= r.y + r.h + 10;
+  return pt.x >= r.x - 8 && pt.x <= r.x + r.w + r.tip + 8 &&
+         pt.y >= r.y - 8 && pt.y <= r.y + r.h + 8;
 }
 
 // ---------- МАГАЗИН: ЛОГИКА И ТОВАРЫ ----------
@@ -3377,11 +3425,13 @@ function setShopGearStandPose(sp, faceScaleX) {
     bend1: 1,
     bend2: 0.5,
     headTilt: 0,
-    armR: -30,
-    elbowR: -25,
+    armR: 4,
+    elbowR: -10,
     armL: -14,
     elbowL: -16,
-    rod: -90,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
     phase: 0,
     stepAmp: 0.04
   };
@@ -3428,9 +3478,9 @@ function updateShop(dt) {
         facingLeft: false,
         hipDrop: 0.9 * Math.abs(Math.cos(sp.phaseW)) * 0.85 + 0.4,
         lean0: 3, bend1: 1, bend2: 0.5, headTilt: 0,
-        armR: -30, elbowR: -25,
+        armR: swing * 8, elbowR: -10,
         armL: -14 + swing * 4, elbowL: -16,
-        rod: -90,
+        rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
         phase: sp.phaseW, stepAmp: 0.85
       };
       const built = setShopPose(pose);
@@ -3471,11 +3521,13 @@ function updateShop(dt) {
       bend1: 1 + 8 * bend,
       bend2: 0.5 + 4 * bend,
       headTilt: 3 * bend,
-      armR: -30 - 18 * bend,
-      elbowR: -25 + 10 * bend,
+      armR: 6 - 8 * bend,
+      elbowR: -10,
       armL: -14 - 26 * bend,
       elbowL: -16 + 6 * bend,
-      rod: -90,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
       phase: 0,
       stepAmp: 0.04
     };
@@ -6955,6 +7007,17 @@ function drawRigFisherman() {
   drawRigPart(M.bootL, "boot"); drawRigPart(M.shinL, "shin"); drawRigPart(M.thighL, "thigh");
   drawRigPart(M.bootR, "boot"); drawRigPart(M.shinR, "shin"); drawRigPart(M.thighR, "thigh");
   drawRigPart(M.lUpper, "lUpper"); drawRigPart(M.lLower, "lLower");
+  const hideRod = (game.stow && game.stow.rodDown) ||
+    (game.bait && game.bait.rodDown) ||
+    (game.scene === "shop" && game.shop && game.shop.gearPlaced);
+  const backK = Math.max(0, Math.min(1, game.rigPose.rodOnBack || 0));
+  const rodBehind = !hideRod && backK > 0.5;
+  const drawRod = () => {
+    const bend = getRodBend();
+    if (bend > 0.05) drawRigRodBent(M.rod, bend);
+    else drawRigPart(M.rod, "rod");
+  };
+  if (rodBehind) drawRod();
   drawRigPart(M.backLow, "backLow");
   drawRigPart(M.backMid, "backMid");
   drawRigPart(M.backTop, "backTop");
@@ -6969,14 +7032,7 @@ function drawRigFisherman() {
     drawFacePixels(0, 0, expr, blink && (expr === "neutral" || expr === "focus" || expr === "sad"));
     ctx.restore();
   }
-  const hideRod = (game.stow && game.stow.rodDown) ||
-    (game.bait && game.bait.rodDown) ||
-    (game.scene === "shop" && game.shop && game.shop.gearPlaced);
-  if (!hideRod) {
-    const bend = getRodBend();
-    if (bend > 0.05) drawRigRodBent(M.rod, bend);
-    else drawRigPart(M.rod, "rod");
-  }
+  if (!hideRod && !rodBehind) drawRod();
   drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
   return true;
 }
