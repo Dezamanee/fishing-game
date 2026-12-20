@@ -149,7 +149,7 @@ fishermanImg.src = C.fisherman.src;
 
 // ---------- СОСТОЯНИЕ ИГРЫ ----------
 const game = {
-  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket
+  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket | leaving | away
   time: 0,              // общее время для анимаций
   stateTime: 0,         // время в текущем состоянии
   bobber: null,         // { x, y, startX, startY, targetX, targetY }
@@ -164,6 +164,10 @@ const game = {
   bucketFish: [],       // улов в ведре (не больше 5 рыб)
   cabinetOpen: 0,       // 0..1 — шкафчик с уловом плавно выезжает у ведра
   hoverBucket: false,   // курсор наведён на ведро (кликабельно)
+  bucketTaken: false,   // ведро взято/унесено с пирса
+  cityHover: false,     // курсор наведён на значок города
+  citySlide: 0,         // 0..1 — выдвижение вкладки города из левого края
+  leave: null,          // анимация ухода в город { phase, t, offsetX, ... }
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -525,6 +529,7 @@ function startBucketVisit() {
   game.message = null;
   game.hangingFish = null;
   game.returnWalk = null;
+  game.cityHover = false;
   game.bucketSplash = 0;
   game.rigPose = null;
   game.rigMatrices = null;
@@ -557,7 +562,7 @@ function closeBucketVisit() {
 }
 
 function drawBucketHover() {
-  if (!game.hoverBucket) return;
+  if (!game.hoverBucket || game.bucketTaken) return;
   if (!(game.state === "idle" || bucketSeated())) return;
   const g = bucketGeometry();
   const pulse = 0.65 + 0.25 * Math.sin(game.time * 6);
@@ -566,6 +571,117 @@ function drawBucketHover() {
   ctx.lineWidth = 2.5;
   roundRect(g.x - 34, g.topY - 36, 68, g.baseY - g.topY + 50, 12);
   ctx.stroke();
+  ctx.restore();
+}
+
+// ---------- ВКЛАДКА ГОРОДА У ЛЕВОГО КРАЯ ----------
+const CITY_TAB = { w: 132, h: 104, y: 238, collapsedX: -94, openX: 4 };
+
+function cityTabX() {
+  const s = Math.max(0, Math.min(1, game.citySlide || 0));
+  const e = easeOutCubic(s);
+  return CITY_TAB.collapsedX + (CITY_TAB.openX - CITY_TAB.collapsedX) * e;
+}
+
+function cityHitRect() {
+  const x = cityTabX();
+  return { x1: Math.max(0, x), x2: x + CITY_TAB.w, y1: CITY_TAB.y, y2: CITY_TAB.y + CITY_TAB.h };
+}
+
+function pointInCityTab(pt) {
+  const r = cityHitRect();
+  return pt.x >= r.x1 && pt.x <= r.x2 && pt.y >= r.y1 && pt.y <= r.y2;
+}
+
+function drawCityIcon(cx, cy) {
+  ctx.save();
+  ctx.fillStyle = "#10232b";
+  roundRect(cx - 17, cy - 21, 34, 42, 6);
+  ctx.fill();
+  ctx.strokeStyle = "#c89557";
+  ctx.lineWidth = 2;
+  roundRect(cx - 17, cy - 21, 34, 42, 6);
+  ctx.stroke();
+  ctx.fillStyle = "#2c4a3a";
+  ctx.fillRect(cx - 14, cy + 13, 28, 4);
+  // домики по бокам
+  ctx.fillStyle = "#d8c08e";
+  ctx.fillRect(cx - 13, cy + 5, 8, 9);
+  ctx.beginPath();
+  ctx.moveTo(cx - 15, cy + 5);
+  ctx.lineTo(cx - 9, cy + 0);
+  ctx.lineTo(cx - 3, cy + 5);
+  ctx.closePath();
+  ctx.fillStyle = "#b5563e";
+  ctx.fill();
+  ctx.fillStyle = "#d8c08e";
+  ctx.fillRect(cx + 5, cy + 6, 9, 8);
+  ctx.beginPath();
+  ctx.moveTo(cx + 3, cy + 6);
+  ctx.lineTo(cx + 9.5, cy + 2);
+  ctx.lineTo(cx + 16, cy + 6);
+  ctx.closePath();
+  ctx.fillStyle = "#b5563e";
+  ctx.fill();
+  // церковь с золотым куполом
+  ctx.fillStyle = "#efe6cf";
+  ctx.fillRect(cx - 4, cy - 2, 8, 16);
+  ctx.fillStyle = "#e0b24a";
+  ctx.beginPath();
+  ctx.arc(cx, cy - 2, 5, Math.PI, 0);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "#ffe9a8";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(cx, cy - 10);
+  ctx.lineTo(cx, cy - 14);
+  ctx.moveTo(cx - 2.5, cy - 12);
+  ctx.lineTo(cx + 2.5, cy - 12);
+  ctx.stroke();
+  ctx.fillStyle = "#ffd86b";
+  ctx.fillRect(cx - 1.5, cy + 3, 3, 5);
+  ctx.fillStyle = "#1c2f3a";
+  ctx.fillRect(cx - 11, cy + 9, 2, 3);
+  ctx.fillRect(cx + 8, cy + 9, 2, 3);
+  ctx.restore();
+}
+
+function drawCityTab() {
+  const x = cityTabX(), y = CITY_TAB.y, w = CITY_TAB.w, h = CITY_TAB.h;
+  const hover = game.cityHover && game.state === "idle";
+  ctx.save();
+  ctx.fillStyle = "rgba(5, 14, 20, 0.35)";
+  roundRect(x + 5, y + 6, w, h, 12);
+  ctx.fill();
+  ctx.fillStyle = "#2f1d10";
+  roundRect(x, y, w, h, 12);
+  ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(x + 3, y + 3, w - 6, h - 6, 10);
+  ctx.fill();
+  ctx.fillStyle = "#3a2614";
+  roundRect(x + 7, y + 7, w - 14, h - 14, 8);
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = hover ? "rgba(255, 226, 140, 0.95)" : "rgba(200, 149, 87, 0.55)";
+  roundRect(x + 1.5, y + 1.5, w - 3, h - 3, 11);
+  ctx.stroke();
+
+  const labelA = Math.max(0, Math.min(1, ((game.citySlide || 0) - 0.35) / 0.45));
+  if (labelA > 0.02) {
+    ctx.globalAlpha = labelA;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#f0dcb0";
+    ctx.font = "bold 15px Segoe UI, Arial";
+    ctx.fillText("ГОРОД", x + 48, y + 49);
+    ctx.fillStyle = "#c9e2d2";
+    ctx.font = "11px Segoe UI, Arial";
+    ctx.fillText("клик — уйти", x + 47, y + 70);
+    ctx.globalAlpha = 1;
+  }
+  const cx = x + w - 24, cy = y + h / 2;
+  drawCityIcon(cx, cy);
   ctx.restore();
 }
 
@@ -715,6 +831,8 @@ function update(dt) {
     }
   } else if (game.state === "bucket") {
     if (game.stow) updateStow(dt);
+  } else if (game.state === "leaving") {
+    updateLeave(dt);
   }
 
   if (game.bucketSplash > 0) {
@@ -731,6 +849,11 @@ function update(dt) {
   const cabTarget = nearBucket ? 1 : 0;
   game.cabinetOpen += (cabTarget - game.cabinetOpen) * (1 - Math.exp(-dt * 7.5));
   if (Math.abs(game.cabinetOpen - cabTarget) < 0.004) game.cabinetOpen = cabTarget;
+
+  // Вкладка города выдвигается при наведении
+  const cityTarget = (game.cityHover && game.state === "idle") ? 1 : 0;
+  game.citySlide += (cityTarget - game.citySlide) * (1 - Math.exp(-dt * 10));
+  if (Math.abs(game.citySlide - cityTarget) < 0.004) game.citySlide = cityTarget;
   updateLineBend(dt, prevBob);
 }
 
@@ -1010,6 +1133,19 @@ function bucketMouthPoint() {
 
 function rigHandPoint(pose, matrices) {
   const p = mApply(matrices.rLower, RIG.grip.x, RIG.grip.y);
+  const sp = fullToScreen(p);
+  const fxs = poseFaceScaleX(pose);
+  if (fxs !== 1) {
+    const centerX = C.fisherman.x + pose.offsetX * C.fisherman.scale;
+    sp.x = centerX + (sp.x - centerX) * fxs;
+  }
+  return sp;
+}
+
+// Точка левой кисти (ею рыбак держит ведро)
+const RIG_LEFT_HAND = { x: 34, y: 84 };
+function rigLeftHandPoint(pose, matrices) {
+  const p = mApply(matrices.lLower, RIG_LEFT_HAND.x, RIG_LEFT_HAND.y);
   const sp = fullToScreen(p);
   const fxs = poseFaceScaleX(pose);
   if (fxs !== 1) {
@@ -1398,6 +1534,183 @@ function updateStow(dt) {
       game.rigMatrices = null;
       game.rigTip = null;
       setState("idle");
+    }
+  }
+}
+
+// ---------- АНИМАЦИЯ: УХОД В ГОРОД С УДОЧКОЙ И ВЕДРОМ ----------
+const LEAVE_PICK_X = STOW_TO_BUCKET_X; // где останавливается у ведра
+const LEAVE_OFF_X = -320;              // полностью за левым краем кадра
+
+function startCityLeave() {
+  if (game.state !== "idle" || !rigReady()) return;
+  game.message = null;
+  game.hangingFish = null;
+  game.returnWalk = null;
+  game.stow = null;
+  game.cabinetOpen = 0;
+  game.hoverBucket = false;
+  game.cityHover = false;
+  game.standX = 0;
+  setState("leaving");
+  game.leave = {
+    phase: "turn",
+    t: 0,
+    offsetX: 0,
+    phaseW: 0,
+    bucketTaken: false,
+    handPoint: null,
+    bucketSwing: 0
+  };
+  updateLeave(0);
+}
+
+function updateLeave(dt) {
+  const lv = game.leave;
+  if (!lv) return;
+
+  if (lv.phase === "turn") {
+    // Плавно разворачивается из стойки влево, удочка остаётся в правой руке
+    const dur = 0.28;
+    const p = Math.min(1, lv.t / dur);
+    lv.t += dt;
+    const e = easeInOutQuad(p);
+    const pose = mixStowPose(STOW_STAND_POSE, STOW_STAND_LEFT_POSE, 0);
+    pose.facingLeft = true;
+    pose.faceScaleX = Math.cos(Math.PI * p);
+    pose.offsetX = 0;
+    // Удочка переходит в положение «через плечо» в правой руке
+    pose.armR = -30 * e;
+    pose.elbowR = -25 * e;
+    pose.rod = 3 - 93 * e;
+    pose.armL = -4 * e;
+    pose.elbowL = -10 * e;
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (p >= 1) {
+      lv.phase = "toBucket";
+      lv.t = 0;
+      lv.phaseW = 0;
+    }
+  } else if (lv.phase === "toBucket") {
+    // Идёт с удочкой к ведру
+    lv.t += dt;
+    const target = LEAVE_PICK_X;
+    const speed = 82;
+    if (lv.offsetX > target) lv.offsetX = Math.max(target, lv.offsetX - speed * dt);
+    const remaining = Math.abs(target - lv.offsetX);
+    const settle = Math.min(1, remaining / 22);
+    const amp = 0.3 + 0.7 * settle;
+    lv.phaseW += dt * 9.2;
+    const pose = {
+      offsetX: lv.offsetX,
+      facingLeft: true,
+      hipDrop: 0.9 * Math.abs(Math.cos(lv.phaseW)) * amp + 0.8,
+      lean0: 2.2 + 2 * settle,
+      bend1: 0.8,
+      bend2: 0.4,
+      headTilt: 0,
+      armR: -30,
+      elbowR: -25,
+      armL: -4 + Math.sin(lv.phaseW) * 4,
+      elbowL: -10,
+      rod: -90,
+      phase: lv.phaseW,
+      stepAmp: amp
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (remaining < 0.4) {
+      lv.offsetX = target;
+      lv.phase = "takeBucket";
+      lv.t = 0;
+      lv.phaseW = 0;
+      lv.stepAmp = 0;
+    }
+  } else if (lv.phase === "takeBucket") {
+    // Наклоняется, берёт ведро левой рукой и выпрямляется
+    const dur = 1.15;
+    const p = Math.min(1, lv.t / dur);
+    lv.t += dt;
+    const T1 = 0.45, T2 = 0.62;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    const pose = {
+      offsetX: LEAVE_PICK_X,
+      facingLeft: true,
+      hipDrop: 0.8 + 37.2 * bend,
+      lean0: 2 + 57 * bend,
+      bend1: 1 + 11 * bend,
+      bend2: 0.5 + 5.5 * bend,
+      headTilt: 4 * bend,
+      armR: -30,
+      elbowR: -25,
+      armL: -4 - 14 * bend,
+      elbowL: -10 - 20 * bend,
+      rod: -90,
+      phase: 0,
+      stepAmp: 0.05
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    const hand = rigLeftHandPoint(pose, built.matrices);
+    lv.handPoint = hand;
+    if (p >= T1 && !lv.bucketTaken) {
+      lv.bucketTaken = true;
+      game.bucketTaken = true;
+    }
+    if (p >= 1) {
+      lv.phase = "walkOff";
+      lv.t = 0;
+      lv.phaseW = 0;
+      lv.offsetX = LEAVE_PICK_X;
+    }
+  } else if (lv.phase === "walkOff") {
+    // Уходит влево за кадр с удочкой в правой руке и ведром в левой
+    lv.t += dt;
+    const target = LEAVE_OFF_X;
+    const speed = 88;
+    lv.offsetX = Math.max(target, lv.offsetX - speed * dt);
+    lv.phaseW += dt * 9.4;
+    const swing = Math.sin(lv.phaseW);
+    const pose = {
+      offsetX: lv.offsetX,
+      facingLeft: true,
+      hipDrop: 0.9 * Math.abs(Math.cos(lv.phaseW)) * 0.9 + 0.4,
+      lean0: 3,
+      bend1: 1,
+      bend2: 0.5,
+      headTilt: 0,
+      armR: -30,
+      elbowR: -25,
+      armL: -14 + swing * 4,
+      elbowL: -16,
+      rod: -90,
+      phase: lv.phaseW,
+      stepAmp: 0.9
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    lv.handPoint = rigLeftHandPoint(pose, built.matrices);
+    lv.bucketSwing = swing * 0.06;
+    if (lv.offsetX <= target + 0.01) {
+      game.bucketTaken = true;
+      game.leave = null;
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
+      setState("away");
     }
   }
 }
@@ -2809,6 +3122,128 @@ function drawClouds() {
   ctx.imageSmoothingEnabled = false;
 }
 
+// Ведро, нарисованное в заданной точке (для ведра на пирсе и в руке)
+function drawBucketAt(bucketX, bucketBaseY, withShadow) {
+  const bucketTopY = bucketBaseY - 36;
+  const bTopRx = 21, bTopRy = 6.4;
+  const bBotRx = 15, bBotRy = 4.6;
+  if (withShadow !== false) {
+    const bShadow = ctx.createLinearGradient(bucketX + 4, 0, bucketX - 42, 0);
+    bShadow.addColorStop(0, "rgba(8, 14, 20, 0.36)");
+    bShadow.addColorStop(1, "rgba(8, 14, 20, 0)");
+    ctx.fillStyle = bShadow;
+    ctx.beginPath();
+    ctx.ellipse(bucketX - 16, bucketBaseY + 1, 30, 5.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(8, 12, 16, 0.35)";
+    ctx.beginPath();
+    ctx.ellipse(bucketX + 1, bucketBaseY + 0.5, 16, 4.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const bodyGrad = ctx.createLinearGradient(bucketX - bTopRx, 0, bucketX + bTopRx, 0);
+  bodyGrad.addColorStop(0, "#3c2818");
+  bodyGrad.addColorStop(0.28, "#6f4a2b");
+  bodyGrad.addColorStop(0.62, "#a77442");
+  bodyGrad.addColorStop(0.82, "#d9a563");
+  bodyGrad.addColorStop(1, "#7c5331");
+  ctx.fillStyle = bodyGrad;
+  ctx.beginPath();
+  ctx.moveTo(bucketX - bTopRx, bucketTopY);
+  ctx.lineTo(bucketX + bTopRx, bucketTopY);
+  ctx.lineTo(bucketX + bBotRx, bucketBaseY);
+  ctx.quadraticCurveTo(bucketX, bucketBaseY + bBotRy, bucketX - bBotRx, bucketBaseY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = "rgba(40, 24, 12, 0.38)";
+  ctx.lineWidth = 1;
+  for (const u of [-0.62, -0.3, 0, 0.32, 0.64]) {
+    ctx.beginPath();
+    ctx.moveTo(bucketX + u * bTopRx, bucketTopY + 1);
+    ctx.quadraticCurveTo(bucketX + u * (bTopRx + bBotRx) * 0.52, (bucketTopY + bucketBaseY) / 2, bucketX + u * bBotRx, bucketBaseY + 2);
+    ctx.stroke();
+  }
+  for (const [hy, k] of [[bucketTopY + 9, 1], [bucketBaseY - 8, 0.82]]) {
+    const rx = bTopRx * k, ry = bTopRy * k;
+    ctx.strokeStyle = "#2f353c";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.ellipse(bucketX, hy, rx, ry, 0, 0.08, Math.PI - 0.08);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(200, 215, 230, 0.45)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(bucketX, hy - 0.8, rx - 0.5, ry - 0.5, 0, 0.15, Math.PI - 0.15);
+    ctx.stroke();
+    for (const u of [-0.75, -0.35, 0.05, 0.45, 0.8]) {
+      const px = bucketX + Math.sin(u * Math.PI / 2) * rx * 0.98;
+      const py = hy + Math.cos(u * Math.PI / 2) * ry * 0.95;
+      ctx.fillStyle = "rgba(15, 18, 22, 0.6)";
+      ctx.beginPath();
+      ctx.arc(px, py, 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = "rgba(255, 240, 200, 0.22)";
+  ctx.beginPath();
+  ctx.moveTo(bucketX + bTopRx * 0.6, bucketTopY + 3);
+  ctx.lineTo(bucketX + bTopRx * 0.8, bucketTopY + 3);
+  ctx.lineTo(bucketX + bBotRx * 0.8, bucketBaseY - 3);
+  ctx.lineTo(bucketX + bBotRx * 0.55, bucketBaseY - 3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#2b1c10";
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY, bTopRx, bTopRy, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#c89557";
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY, bTopRx, bTopRy, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255, 235, 190, 0.55)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY - 0.6, bTopRx - 0.5, bTopRy - 0.5, 0, -Math.PI * 0.15, Math.PI * 0.85);
+  ctx.stroke();
+  const waterGrad = ctx.createLinearGradient(bucketX - 12, 0, bucketX + 12, 0);
+  waterGrad.addColorStop(0, "#22486a");
+  waterGrad.addColorStop(0.55, "#3f8fc4");
+  waterGrad.addColorStop(1, "#7cc4e8");
+  ctx.fillStyle = waterGrad;
+  ctx.beginPath();
+  ctx.ellipse(bucketX, bucketTopY + 1.8, bTopRx - 3.2, bTopRy - 1.8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(235, 250, 255, 0.65)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.ellipse(bucketX + 4, bucketTopY + 1.4, 7, 1.5, -0.12, 0, Math.PI);
+  ctx.stroke();
+  ctx.strokeStyle = "#262d35";
+  ctx.lineWidth = 2.8;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(bucketX - bTopRx + 1, bucketTopY - 1);
+  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 31, bucketX + bTopRx - 1, bucketTopY - 1);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(190, 205, 220, 0.55)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(bucketX - bTopRx + 2, bucketTopY - 2.4);
+  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 32.4, bucketX + bTopRx - 2, bucketTopY - 2.4);
+  ctx.stroke();
+  ctx.lineCap = "butt";
+  for (const sx of [bucketX - bTopRx + 1, bucketX + bTopRx - 1]) {
+    ctx.fillStyle = "#3a424c";
+    ctx.beginPath();
+    ctx.arc(sx, bucketTopY - 0.5, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "rgba(255,255,255,0.35)";
+    ctx.beginPath();
+    ctx.arc(sx + 0.5, bucketTopY - 1.2, 0.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawPier() {
   ctx.save();
   const top = C.fisherman.bottomY;       // линия ног рыбака
@@ -3417,6 +3852,7 @@ function drawPier() {
   ctx.fillRect(buoyX, buoyY - 3, 2, 4);
 
   // --- ведро на настиле (объёмное 3D, увеличенное) ---
+  if (!game.bucketTaken) {
   const bucketX = 116;
   const bucketBaseY = deckTop + 3;
   const bucketTopY = bucketBaseY - 36;
@@ -3543,6 +3979,7 @@ function drawPier() {
     ctx.arc(sx + 0.5, bucketTopY - 1.2, 0.8, 0, Math.PI * 2);
     ctx.fill();
   }
+  }
 
   // --- бухта каната на настиле ---
   const rx = 212, ry = deckTop + 4;
@@ -3581,7 +4018,8 @@ function drawPier() {
 // Экранный X рыбака в текущем состоянии (для тени и отражения)
 function fishermanScreenX() {
   const f = C.fisherman;
-  if ((game.state === "reel" || game.state === "intro" || game.state === "result") && game.rigPose) {
+  if (game.state === "away") return null;
+  if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && game.rigPose) {
     return f.x + game.rigPose.offsetX * f.scale;
   }
   if (game.state === "intro" && !game.rigPose) return null;
@@ -4565,6 +5003,19 @@ function drawHangingFish() {
 }
 
 // Рыбка в руках / при броске в ведро + всплеск в ведре
+// Ведро в левой руке при уходе в город
+function drawCarriedBucket() {
+  const lv = game.leave;
+  if (!lv || !lv.bucketTaken || !lv.handPoint) return;
+  const h = lv.handPoint;
+  ctx.save();
+  ctx.translate(h.x, h.y);
+  ctx.rotate(lv.bucketSwing || 0);
+  ctx.translate(-h.x, -h.y);
+  drawBucketAt(h.x, h.y + 52, false);
+  ctx.restore();
+}
+
 function drawStowOverlay() {
   const st = game.stow;
   const hf = game.hangingFish;
@@ -4782,11 +5233,13 @@ function render() {
   drawFishermanShadow();
   drawLyingRod();
 
-  if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket") && rigReady() && game.rigPose && game.rigMatrices) {
+  if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
     drawLineAndBobber();
   } else if (game.state === "intro") {
     // ждём загрузки частей рига — рыбака ещё нет на экране
+  } else if (game.state === "away") {
+    // рыбак ушёл в город вместе с удочкой и ведром
   } else if (fullSheetReady) {
     // при забросе леска рисуется ЗА рыбаком: появляется из-за него и идёт по дуге над ним в воду
     if (game.state === "casting") {
@@ -4816,11 +5269,13 @@ function render() {
 
   drawHangingFish();
   drawStowOverlay();
+  drawCarriedBucket();
   drawLostFx();
   drawBobber();
   drawFishMinigame();
   drawCabinet();
   drawHud();
+  drawCityTab();
 }
 
 // ---------- ИГРОВОЙ ЦИКЛ ----------
@@ -4842,15 +5297,17 @@ function canvasPoint(e) {
   };
 }
 
-function updateBucketHover(pt) {
-  const overBucket = pointInBucket(pt) && (game.state === "idle" || bucketSeated());
+function updateHover(pt) {
+  const overBucket = !game.bucketTaken && pointInBucket(pt) && (game.state === "idle" || bucketSeated());
+  const overCity = game.state === "idle" && pointInCityTab(pt);
   const st = game.stow;
   const invOpen = st && st.invOpen !== false;
   const clickClose = bucketSeated() && (bucketFull()
     ? (invOpen && !pointInCabinet(pt))
     : !pointInCabinet(pt));
   game.hoverBucket = overBucket;
-  canvas.style.cursor = (overBucket || clickClose) ? "pointer" : "default";
+  game.cityHover = overCity;
+  canvas.style.cursor = (overBucket || overCity || clickClose) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -4879,6 +5336,11 @@ canvas.addEventListener("pointerdown", (e) => {
     game.zoneHold = true;
     return;
   }
+  if (game.state === "idle" && pointInCityTab(pt)) {
+    startCityLeave();
+    updateHover(pt);
+    return;
+  }
   if (game.state === "bucket") {
     if (bucketSeated()) {
       if (pointInBucket(pt)) {
@@ -4892,19 +5354,20 @@ canvas.addEventListener("pointerdown", (e) => {
         closeBucketVisit();
       }
     }
-    updateBucketHover(pt);
+    updateHover(pt);
     return;
   }
   if (game.state === "idle" && pointInBucket(pt)) {
     startBucketVisit();
-    updateBucketHover(pt);
+    updateHover(pt);
     return;
   }
   handleAction();
 });
-canvas.addEventListener("pointermove", (e) => updateBucketHover(canvasPoint(e)));
+canvas.addEventListener("pointermove", (e) => updateHover(canvasPoint(e)));
 canvas.addEventListener("pointerleave", () => {
   game.hoverBucket = false;
+  game.cityHover = false;
   canvas.style.cursor = "default";
 });
 window.addEventListener("pointerup", () => { game.zoneHold = false; });
