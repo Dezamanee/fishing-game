@@ -1036,16 +1036,23 @@ function drawVillageSignBoard(raw, label, dir, hover) {
     ctx.arc(nx, y + h / 2, 3, 0, Math.PI * 2);
     ctx.fill();
   }
-  // надпись
+  // надпись (можно в две строки через \n)
+  const lines = label.split("\n");
+  const fontSize = lines.length > 1 ? 24 : 34;
+  const lineH = lines.length > 1 ? 25 : 0;
+  const firstY = y + h / 2 - ((lines.length - 1) * lineH) / 2;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = "bold 34px Segoe UI, Arial";
-  if (hover) {
-    ctx.fillStyle = "rgba(255, 245, 205, 0.7)";
-    ctx.fillText(label, x + w / 2 + 2, y + h / 2 + 2);
-  }
-  ctx.fillStyle = "#3a2212";
-  ctx.fillText(label, x + w / 2, y + h / 2);
+  ctx.font = `bold ${fontSize}px Segoe UI, Arial`;
+  lines.forEach((ln, i) => {
+    const ty = firstY + i * lineH;
+    if (hover) {
+      ctx.fillStyle = "rgba(255, 245, 205, 0.7)";
+      ctx.fillText(ln, x + w / 2 + 2, ty + 2);
+    }
+    ctx.fillStyle = "#3a2212";
+    ctx.fillText(ln, x + w / 2, ty);
+  });
   // засечки-стрелка
   ctx.strokeStyle = "rgba(90, 56, 29, 0.5)";
   ctx.lineWidth = 3;
@@ -1114,7 +1121,7 @@ function drawVillageSign() {
 
   // две доски-стрелки: «РЫБОЛОВ» направо и «ОЗЕРО» налево
   const idle = game.village && game.village.phase === "idle";
-  drawVillageSignBoard(SHOP_SIGN_RAW, "РЫБОЛОВ", 1, idle && game.signHover);
+  drawVillageSignBoard(SHOP_SIGN_RAW, "РЫБОЛОВНЫЙ\nМАГАЗИН", 1, idle && game.signHover);
   drawVillageSignBoard(LAKE_SIGN_RAW, "ОЗЕРО", -1, idle && game.lakeSignHover);
   ctx.restore();
 }
@@ -1304,9 +1311,9 @@ function drawVillageHud() {
 
   let hint = "";
   if (game.village && game.village.phase === "idle") {
-    if (game.signHover) hint = "РЫБОЛОВ — рыболовная лавка, продать улов";
+    if (game.signHover) hint = "РЫБОЛОВНЫЙ МАГАЗИН — продать улов";
     else if (game.lakeSignHover) hint = "ОЗЕРО — вернуться на причал";
-    else hint = "Указатель: «РЫБОЛОВ» — лавка · «ОЗЕРО» — причал";
+    else hint = "Указатель: «РЫБОЛОВНЫЙ МАГАЗИН» — лавка · «ОЗЕРО» — причал";
   }
   else if (game.village && game.village.phase === "leave") hint = "Идёт в рыболовную лавку…";
   else if (game.village && game.village.phase === "toPier") hint = "Возвращается к озеру, на причал…";
@@ -2478,7 +2485,7 @@ const RIG = {
   shoulderR: { x: 20, y: 63 },
   elbowR: { x: 20, y: 77 },
   shoulderL: { x: 17, y: 63 },
-  elbowL: { x: 17, y: 73 },
+  elbowL: { x: 17, y: 77 },
   grip: { x: 40, y: 97 },
   tip: { x: 115, y: 21 },
   knee: { x: 23, y: 129 },
@@ -2742,7 +2749,7 @@ function rigHandPoint(pose, matrices) {
 }
 
 // Точка левой кисти (ею рыбак держит ведро)
-const RIG_LEFT_HAND = { x: 34, y: 84 };
+const RIG_LEFT_HAND = { x: 40, y: 97 };
 function rigLeftHandPoint(pose, matrices) {
   const p = mApply(matrices.lLower, RIG_LEFT_HAND.x, RIG_LEFT_HAND.y);
   const sp = fullToScreen(p);
@@ -2788,23 +2795,25 @@ function updateStow(dt) {
       st.stepAmp = 0;
     }
   } else if (st.phase === "take") {
-    const dur = 0.85;
+    // Левая рука тянется к рыбе на крючке, снимает её и прижимает к груди
+    const dur = 1.25;
     const p = Math.min(1, st.t / dur);
     st.t += dt;
-    const reach = Math.min(1, p / 0.45);
+    const reach = easeInOutQuad(Math.min(1, p / 0.38));
+    const lower = easeInOutQuad(Math.max(0, Math.min(1, (p - 0.42) / 0.58)));
     const pose = {
       offsetX: 0,
       facingLeft: false,
-      hipDrop: 1.4 * reach,
-      lean0: 3 * reach,
-      bend1: 1.2 * reach,
-      bend2: 0.8 * reach,
-      headTilt: 1.5 * reach,
+      hipDrop: 1.4 * reach - 1.0 * lower,
+      lean0: 3 * reach - 1.0 * lower,
+      bend1: 1.2 * reach - 0.2 * lower,
+      bend2: 0.8 * reach - 0.3 * lower,
+      headTilt: 1.5 * reach * (1 - lower),
       armR: -34 * reach,
       elbowR: -28 * reach,
-      armL: -26 * reach,
-      elbowL: -22 * reach,
-      rod: 5 - 11 * reach,
+      armL: -130 * reach + 110 * lower,
+      elbowL: -40 * reach + 15 * lower,
+      rod: 3 - 78 * reach,
       phase: 0,
       stepAmp: 0
     };
@@ -2812,8 +2821,8 @@ function updateStow(dt) {
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(pose, built.matrices);
-    if (!st.taken && p >= 0.5) {
+    const hand = rigLeftHandPoint(pose, built.matrices);
+    if (!st.taken && p >= 0.42) {
       st.taken = true;
       const tip = built.tipScreen;
       st.fishX = tip.x;
@@ -2821,10 +2830,14 @@ function updateStow(dt) {
       st.fishRot = -Math.PI / 2;
     }
     if (st.taken) {
-      const k = 1 - Math.exp(-dt * 10);
-      st.fishX += (hand.x + 10 - st.fishX) * k;
-      st.fishY += (hand.y + 16 - st.fishY) * k;
-      st.fishRot += (0.08 - st.fishRot) * k;
+      const k = 1 - Math.exp(-dt * 12);
+      // Сначала рыбка висит головой вверх у кисти, потом поворачивается в руке боком
+      const tx = hand.x - 22 + 32 * lower;
+      const ty = hand.y + 42 - 28 * lower;
+      st.fishX += (tx - st.fishX) * k;
+      st.fishY += (ty - st.fishY) * k;
+      const targetRot = -Math.PI / 2 + (Math.PI / 2 + 0.08) * easeInOutQuad(lower);
+      st.fishRot += (targetRot - st.fishRot) * k;
     }
     if (p >= 1) {
       st.phase = "putRod";
@@ -2839,12 +2852,12 @@ function updateStow(dt) {
     const T0 = 0.09, T1 = 0.59, T2 = 0.65;
     st.rodDown = p >= T1;
     const takeEndPose = {
-      offsetX: 0, facingLeft: false, hipDrop: 1.4, lean0: 3, bend1: 1.2, bend2: 0.8, headTilt: 1.5,
-      armR: -34, elbowR: -28, armL: -26, elbowL: -22, rod: -6
+      offsetX: 0, facingLeft: false, hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
+      armR: -34, elbowR: -28, armL: -20, elbowL: -25, rod: -75
     };
     const takeEndLeftPose = {
-      offsetX: 0, facingLeft: true, hipDrop: 1.4, lean0: 3, bend1: 1.2, bend2: 0.8, headTilt: 1.5,
-      armR: -34, elbowR: -28, armL: -26, elbowL: -22, rod: -6
+      offsetX: 0, facingLeft: true, hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
+      armR: -34, elbowR: -28, armL: -20, elbowL: -25, rod: -75
     };
     let pose;
     if (p < T0) {
@@ -2852,17 +2865,17 @@ function updateStow(dt) {
       pose = mixStowPose(takeEndPose, takeEndPose, 0);
       pose.faceScaleX = Math.cos(Math.PI * p / T0);
     } else if (p < T1) {
-      pose = mixStowPose(takeEndLeftPose, STOW_DEEP_LEFT_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
+      pose = mixStowPose(takeEndLeftPose, STOW_DEEP_CARRY_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
     } else if (p < T2) {
-      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
+      pose = mixStowPose(STOW_DEEP_CARRY_POSE, STOW_DEEP_CARRY_POSE, 1);
     } else {
-      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (1 - T2)));
+      pose = mixStowPose(STOW_DEEP_CARRY_POSE, STOW_STAND_CARRY_LEFT_POSE, easeInOutQuad((p - T2) / (1 - T2)));
     }
     const built = buildRig(pose);
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(pose, built.matrices);
+    const hand = rigLeftHandPoint(pose, built.matrices);
     const k = 1 - Math.exp(-dt * 14);
     st.fishX += (hand.x + 10 - st.fishX) * k;
     st.fishY += (Math.min(hand.y + 14, 566) - st.fishY) * k;
@@ -2885,6 +2898,7 @@ function updateStow(dt) {
     const amp = 0.3 + 0.7 * settle;
     st.phaseW += dt * 9.2;
     st.stepAmp = amp;
+    const swing = Math.sin(st.phaseW);
     const pose = {
       offsetX: st.offsetX,
       facingLeft: true, // повернулся лицом к ведру и идёт влево
@@ -2893,10 +2907,10 @@ function updateStow(dt) {
       bend1: 0.8,
       bend2: 0.4,
       headTilt: 0,
-      armR: isBucket ? 0 : -22,
-      elbowR: isBucket ? 0 : -30,
-      armL: isBucket ? 0 : -16,
-      elbowL: isBucket ? 0 : -24,
+      armR: isBucket ? 0 : swing * 7,
+      elbowR: isBucket ? 0 : -9,
+      armL: isBucket ? 0 : -20 + swing * 2,
+      elbowL: isBucket ? 0 : -25,
       rod: 0,
       phase: st.phaseW,
       stepAmp: amp
@@ -2906,9 +2920,9 @@ function updateStow(dt) {
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
     if (!isBucket) {
-      const hand = rigHandPoint(pose, built.matrices);
+      const hand = rigLeftHandPoint(pose, built.matrices);
       const k = 1 - Math.exp(-dt * 16);
-      st.fishX += (hand.x + 4 - st.fishX) * k;
+      st.fishX += (hand.x + 10 - st.fishX) * k;
       st.fishY += (hand.y + 14 + Math.sin(st.phaseW) * 1.5 - st.fishY) * k;
       st.fishRot += (-0.06 + Math.sin(st.phaseW) * 0.05 - st.fishRot) * k;
     }
@@ -2998,8 +3012,8 @@ function updateStow(dt) {
       headTilt: 2.5 * bend,
       armR: -10 - 10 * bend,
       elbowR: -8 - 10 * bend,
-      armL: -6 - 10 * bend,
-      elbowL: -6 - 8 * bend,
+      armL: -20 - 5 * bend,
+      elbowL: -25 - 5 * bend,
       rod: 0,
       phase: 0,
       stepAmp: 0.1
@@ -3008,12 +3022,12 @@ function updateStow(dt) {
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(pose, built.matrices);
+    const hand = rigLeftHandPoint(pose, built.matrices);
     const bp = bucketMouthPoint();
     if (p < 0.28) {
       const k = 1 - Math.exp(-dt * 16);
-      st.fishX += (hand.x + 4 - st.fishX) * k;
-      st.fishY += (hand.y + 12 - st.fishY) * k;
+      st.fishX += (hand.x + 10 - st.fishX) * k;
+      st.fishY += (hand.y + 14 - st.fishY) * k;
       st.fishRot += (-0.12 - st.fishRot) * k;
       st.dropFromX = st.fishX;
       st.dropFromY = st.fishY;
@@ -3328,7 +3342,7 @@ const VILLAGE_STAND_X = 70;    // остановка на главной ули�
 const VILLAGE_EXIT_X = 570;    // уходит вправо за кадр
 const VILLAGE_SPEED = 130;     // скорость шага (полных px/с)
 
-function enterVillage() {
+function enterVillage(fromRight) {
   game.scene = "village";
   game.cityHover = false;
   game.hoverBucket = false;
@@ -3348,7 +3362,8 @@ function enterVillage() {
   setState("village");
   game.village = {
     phase: "enter",
-    offsetX: VILLAGE_START_X,
+    offsetX: fromRight ? VILLAGE_EXIT_X : VILLAGE_START_X,
+    fromRight: !!fromRight,
     phaseW: 0,
     t: 0,
     handPoint: null,
@@ -3385,18 +3400,19 @@ function setVillageWalkPose(vl, facingLeft) {
   vl.bucketSwing = swing * 0.06;
 }
 
-function setVillageIdlePose(vl) {
+function setVillageIdlePose(vl, faceScaleX, noLook) {
   const breath = Math.sin(vl.t * 1.8) * 0.6;
-  // Остановился — плавно поворачивает голову к указателю «МАГАЗИН» справа
+  // Остановился — плавно поворачивает голову к указателю справа
   const look = easeInOutQuad(Math.min(1, vl.t / 0.45));
   const pose = {
     offsetX: vl.offsetX,
     facingLeft: false,
+    faceScaleX: faceScaleX != null ? faceScaleX : undefined,
     hipDrop: 0.4 + breath * 0.2,
     lean0: 2,
     bend1: 1,
     bend2: 0.5,
-    headTilt: 9 * look + breath * 0.25,
+    headTilt: noLook ? 0 : 9 * look + breath * 0.25,
     armR: 5,
     elbowR: -10,
     armL: -14,
@@ -3420,17 +3436,31 @@ function updateVillage(dt) {
   if (!vl) return;
 
   if (vl.phase === "enter") {
+    const dir = vl.fromRight ? -1 : 1;
     if (dt > 0) {
-      vl.offsetX += VILLAGE_SPEED * dt;
+      vl.offsetX += dir * VILLAGE_SPEED * dt;
       vl.phaseW += dt * 9.4;
-      if (vl.offsetX >= VILLAGE_STAND_X) {
+      const arrived = vl.fromRight ? vl.offsetX <= VILLAGE_STAND_X : vl.offsetX >= VILLAGE_STAND_X;
+      if (arrived) {
         vl.offsetX = VILLAGE_STAND_X;
-        vl.phase = "idle";
+        vl.phase = vl.fromRight ? "turn" : "idle";
         vl.t = 0;
       }
     }
-    if (vl.phase === "enter") setVillageWalkPose(vl);
+    if (vl.phase === "enter") setVillageWalkPose(vl, vl.fromRight);
+    else if (vl.phase === "turn") setVillageIdlePose(vl, -1, true);
     else setVillageIdlePose(vl);
+  } else if (vl.phase === "turn") {
+    // Пришёл из лавки справа — разворачивается лицом к указателю
+    const dur = 0.24;
+    const p = Math.min(1, vl.t / dur);
+    vl.t += dt;
+    setVillageIdlePose(vl, -Math.cos(Math.PI * p), true);
+    if (p >= 1) {
+      vl.phase = "idle";
+      vl.t = 0;
+      setVillageIdlePose(vl);
+    }
   } else if (vl.phase === "idle") {
     vl.t += dt;
     setVillageIdlePose(vl);
@@ -3654,7 +3684,7 @@ function returnToVillageFromShop() {
   game.shopExitHover = false;
   game.shopDoorHover = false;
   game.hoverItem = -1;
-  enterVillage();
+  enterVillage(true);
 }
 
 function enterShop() {
@@ -7335,6 +7365,13 @@ const STOW_STAND_POSE = {
 const STOW_STAND_LEFT_POSE = {
   offsetX: 0, facingLeft: true, hipDrop: 0, lean0: 0, bend1: 0, bend2: 0, headTilt: 0,
   armR: 0, elbowR: 0, armL: 0, elbowL: 0, rod: 3
+};
+// Позы, когда рыба после снятия с крючка остаётся в левой руке
+const STOW_STAND_CARRY_LEFT_POSE = {
+  ...STOW_STAND_LEFT_POSE, armL: -20, elbowL: -25
+};
+const STOW_DEEP_CARRY_POSE = {
+  ...STOW_DEEP_LEFT_POSE, armL: -25, elbowL: -25
 };
 
 // Поза у ведра: одно колено на настиле, вторая нога стоит на ступне

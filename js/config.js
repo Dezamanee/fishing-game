@@ -164,8 +164,8 @@ const CONFIG = {
       boot:    { src: "assets/rig/boot.png",    x: 13, y: 153, w: 26, h: 20 },
       rUpper:  { src: "assets/rig/rUpper.png",  x: 14, y: 55, w: 13, h: 21 },
       rLower:  { src: "assets/rig/rLower.png",  x: 15, y: 76, w: 30, h: 22 },
-      lUpper:  { src: "assets/rig/lUpper.png",  x: 12, y: 58, w: 11, h: 14 },
-      lLower:  { src: "assets/rig/lLower.png",  x: 12, y: 72, w: 24, h: 18 },
+      lUpper:  { src: "assets/rig/rUpper.png",  x: 14, y: 55, w: 13, h: 21 },
+      lLower:  { src: "assets/rig/rLower.png",  x: 15, y: 76, w: 30, h: 22 },
       rod:     { src: "assets/rig/rod.png",     x: 31, y: 21, w: 89, h: 86 }
     },
 
