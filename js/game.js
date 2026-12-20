@@ -149,7 +149,7 @@ fishermanImg.src = C.fisherman.src;
 
 // ---------- СОСТОЯНИЕ ИГРЫ ----------
 const game = {
-  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result
+  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket
   time: 0,              // общее время для анимаций
   stateTime: 0,         // время в текущем состоянии
   bobber: null,         // { x, y, startX, startY, targetX, targetY }
@@ -163,6 +163,7 @@ const game = {
   bucketSplash: 0,      // таймер всплеска в ведре после броска рыбки
   bucketFish: [],       // улов в ведре (не больше 5 рыб)
   cabinetOpen: 0,       // 0..1 — шкафчик с уловом плавно выезжает у ведра
+  hoverBucket: false,   // курсор наведён на ведро (кликабельно)
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -488,6 +489,77 @@ function handleAction() {
   }
 }
 
+// ---------- ВЕДРО И ИНВЕНТАРЬ УЛОВА ----------
+function bucketGeometry() {
+  const deckTop = C.fisherman.bottomY - 2;
+  const baseY = deckTop + 3;
+  return { x: 116, baseY, topY: baseY - 36 };
+}
+
+function bucketHitRect() {
+  const g = bucketGeometry();
+  return { x1: g.x - 36, x2: g.x + 38, y1: g.topY - 38, y2: g.baseY + 14 };
+}
+
+function pointInBucket(pt) {
+  const r = bucketHitRect();
+  return pt.x >= r.x1 && pt.x <= r.x2 && pt.y >= r.y1 && pt.y <= r.y2;
+}
+
+function pointInCabinet(pt) {
+  const open = game.cabinetOpen || 0;
+  return open > 0.05 && pt.x >= 14 && pt.x <= 390 && pt.y >= 98 && pt.y <= 244;
+}
+
+function bucketSeated() {
+  const st = game.stow;
+  return game.state === "bucket" && !!st && st.mode === "bucket" && st.phase === "seated";
+}
+
+function startBucketVisit() {
+  if (game.state !== "idle" || !rigReady()) return;
+  game.message = null;
+  game.hangingFish = null;
+  game.returnWalk = null;
+  game.bucketSplash = 0;
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
+  setState("bucket");
+  game.stow = {
+    mode: "bucket",
+    phase: "layRod",
+    t: 0,
+    offsetX: 0,
+    phaseW: 0,
+    stepAmp: 0,
+    taken: false,
+    rodDown: false,
+    fishAlpha: 0
+  };
+  updateStow(0);
+}
+
+function closeBucketVisit() {
+  const st = game.stow;
+  if (!bucketSeated()) return;
+  st.phase = "standUp";
+  st.t = 0;
+}
+
+function drawBucketHover() {
+  if (!game.hoverBucket) return;
+  if (!(game.state === "idle" || bucketSeated())) return;
+  const g = bucketGeometry();
+  const pulse = 0.65 + 0.25 * Math.sin(game.time * 6);
+  ctx.save();
+  ctx.strokeStyle = `rgba(255, 226, 140, ${pulse.toFixed(3)})`;
+  ctx.lineWidth = 2.5;
+  roundRect(g.x - 34, g.topY - 36, 68, g.baseY - g.topY + 50, 12);
+  ctx.stroke();
+  ctx.restore();
+}
+
 // ---------- ОБНОВЛЕНИЕ ----------
 function update(dt) {
   game.time += dt;
@@ -632,6 +704,8 @@ function update(dt) {
       game.rigTip = null;
       setState("idle");
     }
+  } else if (game.state === "bucket") {
+    if (game.stow) updateStow(dt);
   }
 
   if (game.bucketSplash > 0) {
@@ -641,7 +715,8 @@ function update(dt) {
   const stCur = game.stow;
   let nearBucket = false;
   if (stCur) {
-    if (stCur.phase === "drop") nearBucket = true;
+    if (stCur.mode === "bucket") nearBucket = stCur.phase === "seated";
+    else if (stCur.phase === "drop") nearBucket = true;
     else if ((stCur.phase === "walk" || stCur.phase === "back") && stCur.offsetX < -28) nearBucket = true;
   }
   const cabTarget = nearBucket ? 1 : 0;
@@ -774,10 +849,11 @@ function buildRig(pose) {
 
   const hipX = RIG.hip.x + pose.offsetX;
   const hipY = RIG.hip.y + pose.hipDrop;
-  const stride = Math.sin(pose.phase) * 8 * pose.stepAmp;
-  const liftR = Math.max(0, Math.cos(pose.phase)) * 4.5 * pose.stepAmp;
-  const liftL = Math.max(0, -Math.cos(pose.phase)) * 4.5 * pose.stepAmp;
+  const stride = Math.sin(pose.phase || 0) * 8 * (pose.stepAmp || 0);
+  const liftR = Math.max(0, Math.cos(pose.phase || 0)) * 4.5 * (pose.stepAmp || 0);
+  const liftL = Math.max(0, -Math.cos(pose.phase || 0)) * 4.5 * (pose.stepAmp || 0);
 
+  const vecRotDeg = (vx, vy) => Math.atan2(-vx, vy) * 180 / Math.PI;
   const makeLeg = (bootX, lift, tilt) => {
     const bootY = RIG.bootY - lift;
     const ik = solveLegIK(hipX, hipY, bootX + 10, bootY);
@@ -786,8 +862,36 @@ function buildRig(pose) {
     const boot = mMul(mMul(mTrans(bootX, bootY), mRot(tilt)), mTrans(-RIG.bootX, -RIG.bootY));
     return { thigh, shin, boot };
   };
-  const legR = makeLeg(RIG.bootX + pose.offsetX + stride, liftR, -8 * (liftR / 4.5));
-  const legL = makeLeg(RIG.bootX + pose.offsetX - stride, liftL, -8 * (liftL / 4.5));
+  const footL = RIG.bootX + pose.offsetX - stride + (pose.footOffsetL || 0);
+  const legL = makeLeg(footL, liftL, -8 * (liftL / 4.5));
+  let legR;
+  const kneelK = Math.max(0, Math.min(1, pose.kneel || 0));
+  if (kneelK > 0.0001) {
+    // Обычная нога (ИК) и поза «колено на настиле»: плавно смешиваем по kneelK
+    const baseBootX = RIG.bootX + pose.offsetX + stride;
+    const baseBootY = RIG.bootY - liftR;
+    const ikN = solveLegIK(hipX, hipY, baseBootX + 10, baseBootY);
+    const thN = ikN.thighDeg * Math.PI / 180;
+    const shN = ikN.shinDeg * Math.PI / 180;
+    const kneeN = { x: hipX - Math.sin(thN) * RIG.thighLen, y: hipY + Math.cos(thN) * RIG.thighLen };
+    const ankleN = { x: kneeN.x - Math.sin(shN) * RIG.shinLen, y: kneeN.y + Math.cos(shN) * RIG.shinLen };
+    // Колено вперёд на настил, голень назад, носок подвёрнут
+    const kneeT = { x: hipX + 16, y: Math.min(167, hipY + 19) };
+    const ankleT = { x: kneeT.x - 22, y: kneeT.y + 1 };
+    const knee = { x: kneeN.x + (kneeT.x - kneeN.x) * kneelK, y: kneeN.y + (kneeT.y - kneeN.y) * kneelK };
+    const ankle = { x: ankleN.x + (ankleT.x - ankleN.x) * kneelK, y: ankleN.y + (ankleT.y - ankleN.y) * kneelK };
+    const thighDeg = vecRotDeg(knee.x - hipX, knee.y - hipY);
+    const shinDeg = vecRotDeg(ankle.x - knee.x, ankle.y - knee.y);
+    const thigh = mAround(root, RIG.hip, thighDeg);
+    const shin = mAround(thigh, RIG.knee, shinDeg - thighDeg);
+    const bootTilt = -8 * (liftR / 4.5) * (1 - kneelK) + 180 * kneelK;
+    const bootPivotX = baseBootX + (ankleT.x + 2 - baseBootX) * kneelK;
+    const bootPivotY = baseBootY + (171 - baseBootY) * kneelK;
+    const boot = mMul(mMul(mTrans(bootPivotX, bootPivotY), mRot(bootTilt)), mTrans(-RIG.bootX, -RIG.bootY));
+    legR = { thigh, shin, boot };
+  } else {
+    legR = makeLeg(RIG.bootX + pose.offsetX + stride, liftR, -8 * (liftR / 4.5));
+  }
 
   let tipScreen = fullToScreen(tipFull);
   const fxs = poseFaceScaleX(pose);
@@ -888,6 +992,7 @@ function updateReturnWalk(dt) {
 
 // ---------- АНИМАЦИЯ: СНЯТЬ РЫБКУ С УДОЧКИ И УБРАТЬ В ВЕДРО ----------
 const STOW_TO_BUCKET_X = -84.5; // смещение рыбака в полных px (встаёт рядом с ведром)
+const BUCKET_SIT_X = -70;       // смещение, когда рыбак садится на колено у ведра
 
 function bucketMouthPoint() {
   const deckTop = C.fisherman.bottomY - 2;
@@ -909,7 +1014,36 @@ function updateStow(dt) {
   const st = game.stow;
   if (!st) return;
 
-  if (st.phase === "take") {
+  if (st.phase === "layRod") {
+    // Рыбак кладёт удочку на настил и остаётся лицом влево, чтобы подойти к ведру
+    const dur = 2.0;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    const T0 = 0.09, T1 = 0.59, T2 = 0.65;
+    st.rodDown = p >= T1;
+    let pose;
+    if (p < T0) {
+      pose = mixStowPose(STOW_STAND_POSE, STOW_STAND_LEFT_POSE, 0);
+      pose.faceScaleX = Math.cos(Math.PI * p / T0); // вправо -> влево
+    } else if (p < T1) {
+      pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_DEEP_LEFT_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
+    } else if (p < T2) {
+      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
+    } else {
+      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (1 - T2)));
+    }
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (p >= 1) {
+      st.phase = "walk";
+      st.t = 0;
+      st.phaseW = 0;
+      st.offsetX = 0;
+      st.stepAmp = 0;
+    }
+  } else if (st.phase === "take") {
     const dur = 0.85;
     const p = Math.min(1, st.t / dur);
     st.t += dt;
@@ -997,7 +1131,8 @@ function updateStow(dt) {
     }
   } else if (st.phase === "walk") {
     st.t += dt;
-    const target = STOW_TO_BUCKET_X;
+    const isBucket = st.mode === "bucket";
+    const target = isBucket ? BUCKET_SIT_X : STOW_TO_BUCKET_X;
     const speed = 82;
     if (st.offsetX > target) st.offsetX = Math.max(target, st.offsetX - speed * dt);
     else st.offsetX = Math.min(target, st.offsetX + speed * dt);
@@ -1014,10 +1149,10 @@ function updateStow(dt) {
       bend1: 0.8,
       bend2: 0.4,
       headTilt: 0,
-      armR: -22,
-      elbowR: -30,
-      armL: -16,
-      elbowL: -24,
+      armR: isBucket ? 0 : -22,
+      elbowR: isBucket ? 0 : -30,
+      armL: isBucket ? 0 : -16,
+      elbowL: isBucket ? 0 : -24,
       rod: 0,
       phase: st.phaseW,
       stepAmp: amp
@@ -1026,18 +1161,76 @@ function updateStow(dt) {
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(pose, built.matrices);
-    const k = 1 - Math.exp(-dt * 16);
-    st.fishX += (hand.x + 4 - st.fishX) * k;
-    st.fishY += (hand.y + 14 + Math.sin(st.phaseW) * 1.5 - st.fishY) * k;
-    st.fishRot += (-0.06 + Math.sin(st.phaseW) * 0.05 - st.fishRot) * k;
+    if (!isBucket) {
+      const hand = rigHandPoint(pose, built.matrices);
+      const k = 1 - Math.exp(-dt * 16);
+      st.fishX += (hand.x + 4 - st.fishX) * k;
+      st.fishY += (hand.y + 14 + Math.sin(st.phaseW) * 1.5 - st.fishY) * k;
+      st.fishRot += (-0.06 + Math.sin(st.phaseW) * 0.05 - st.fishRot) * k;
+    }
     if (remaining < 0.4) {
-      st.phase = "drop";
+      if (isBucket) {
+        st.phase = "sit";
+        st.t = 0;
+        st.phaseW = 0;
+        st.stepAmp = 0;
+      } else {
+        st.phase = "drop";
+        st.t = 0;
+        st.dropStart = false;
+        st.splashDone = false;
+        st.fishAlpha = 1;
+        st.fishScale = 1;
+      }
+    }
+  } else if (st.phase === "sit") {
+    // Присаживается на одно колено перед ведром
+    const dur = 0.85;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    const k = easeInOutQuad(p);
+    const standLeft = { ...STOW_STAND_LEFT_POSE, offsetX: st.offsetX };
+    const kneel = { ...BUCKET_KNEEL_POSE, offsetX: st.offsetX };
+    const pose = mixBucketPose(standLeft, kneel, k);
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (p >= 1) {
+      st.phase = "seated";
       st.t = 0;
-      st.dropStart = false;
-      st.splashDone = false;
-      st.fishAlpha = 1;
-      st.fishScale = 1;
+    }
+  } else if (st.phase === "seated") {
+    // Сидит на одном колене у ведра, шкафчик с уловом открыт
+    st.t += dt;
+    const breath = Math.sin(st.t * 1.8) * 0.8;
+    const pose = {
+      ...BUCKET_KNEEL_POSE,
+      offsetX: st.offsetX,
+      lean0: BUCKET_KNEEL_POSE.lean0 + breath,
+      headTilt: BUCKET_KNEEL_POSE.headTilt + Math.sin(st.t * 1.5 + 0.6) * 0.7
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+  } else if (st.phase === "standUp") {
+    // После закрытия улова встаёт с колена и возвращается к удочке
+    const dur = 0.8;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    const k = easeInOutQuad(p);
+    const standLeft = { ...STOW_STAND_LEFT_POSE, offsetX: st.offsetX };
+    const kneel = { ...BUCKET_KNEEL_POSE, offsetX: st.offsetX };
+    const pose = mixBucketPose(kneel, standLeft, k);
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (p >= 1) {
+      st.phase = "back";
+      st.t = 0;
+      st.phaseW = 0;
     }
   } else if (st.phase === "drop") {
     const dur = 1.25;
@@ -3805,6 +3998,20 @@ const STOW_STAND_LEFT_POSE = {
   armR: 0, elbowR: 0, armL: 0, elbowL: 0, rod: 3
 };
 
+// Поза у ведра: одно колено на настиле, вторая нога стоит на ступне
+const BUCKET_KNEEL_POSE = {
+  offsetX: 0, facingLeft: true, hipDrop: 42, lean0: 15, bend1: 7, bend2: 4, headTilt: 8,
+  armR: -26, elbowR: -24, armL: -16, elbowL: -18, rod: 0,
+  kneel: 1, footOffsetL: 28
+};
+
+function mixBucketPose(a, b, k) {
+  const pose = mixStowPose(a, b, k);
+  pose.kneel = (a.kneel || 0) + ((b.kneel || 0) - (a.kneel || 0)) * k;
+  pose.footOffsetL = (a.footOffsetL || 0) + ((b.footOffsetL || 0) - (a.footOffsetL || 0)) * k;
+  return pose;
+}
+
 function mixStowPose(a, b, k) {
   const keys = ["hipDrop", "lean0", "bend1", "bend2", "headTilt", "armR", "elbowR", "armL", "elbowL", "rod"];
   const afx = poseFaceScaleX(a), bfx = poseFaceScaleX(b);
@@ -4472,11 +4679,18 @@ function drawHud() {
 
   // подсказка
   let hint = "";
-  if (game.state === "idle") hint = "ПРОБЕЛ или КЛИК — забросить удочку";
+  if (game.state === "idle") hint = "ПРОБЕЛ или КЛИК — заброс · клик по ведру — улов";
   else if (game.state === "casting") hint = "Заброс…";
   else if (game.state === "waiting") hint = "Ждём поклёвку…";
   else if (game.state === "biting") hint = "КЛЮЁТ! ПРОБЕЛ или КЛИК — подсекай!";
   else if (game.state === "result") hint = "";
+  else if (game.state === "bucket") {
+    const st = game.stow;
+    if (st && st.phase === "seated") hint = "КЛИК — закрыть улов";
+    else if (st && st.phase === "layRod") hint = "Кладёт удочку…";
+    else if (st && (st.phase === "walk" || st.phase === "sit")) hint = "Подходит к ведру…";
+    else if (st) hint = "Возвращается…";
+  }
   if (hint && game.state !== "reel") {
     ctx.textAlign = "center";
     ctx.font = "20px Segoe UI, Arial";
@@ -4527,10 +4741,11 @@ function render() {
   drawBackground();
   drawBonuses();
   drawPier();
+  drawBucketHover();
   drawFishermanShadow();
   drawLyingRod();
 
-  if ((game.state === "reel" || game.state === "intro" || game.state === "result") && rigReady() && game.rigPose && game.rigMatrices) {
+  if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
     drawLineAndBobber();
   } else if (game.state === "intro") {
@@ -4582,10 +4797,33 @@ function loop(now) {
 }
 
 // ---------- ВВОД ----------
+function canvasPoint(e) {
+  const rect = canvas.getBoundingClientRect();
+  return {
+    x: (e.clientX - rect.left) * (W / rect.width),
+    y: (e.clientY - rect.top) * (H / rect.height)
+  };
+}
+
+function updateBucketHover(pt) {
+  const overBucket = pointInBucket(pt) && (game.state === "idle" || bucketSeated());
+  const clickClose = bucketSeated() && !pointInCabinet(pt);
+  game.hoverBucket = overBucket;
+  canvas.style.cursor = (overBucket || clickClose) ? "pointer" : "default";
+}
+
 window.addEventListener("keydown", (e) => {
+  if (e.code === "Escape") {
+    closeBucketVisit();
+    return;
+  }
   if (e.code === "Space") {
     e.preventDefault();
     if (e.repeat) return;
+    if (game.state === "bucket") {
+      if (bucketSeated()) closeBucketVisit();
+      return;
+    }
     if (game.state === "reel") game.zoneHold = true;
     else handleAction();
   }
@@ -4595,8 +4833,27 @@ window.addEventListener("keyup", (e) => {
 });
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
-  if (game.state === "reel") game.zoneHold = true;
-  else handleAction();
+  const pt = canvasPoint(e);
+  if (game.state === "reel") {
+    game.zoneHold = true;
+    return;
+  }
+  if (game.state === "bucket") {
+    if (bucketSeated() && (pointInBucket(pt) || !pointInCabinet(pt))) closeBucketVisit();
+    updateBucketHover(pt);
+    return;
+  }
+  if (game.state === "idle" && pointInBucket(pt)) {
+    startBucketVisit();
+    updateBucketHover(pt);
+    return;
+  }
+  handleAction();
+});
+canvas.addEventListener("pointermove", (e) => updateBucketHover(canvasPoint(e)));
+canvas.addEventListener("pointerleave", () => {
+  game.hoverBucket = false;
+  canvas.style.cursor = "default";
 });
 window.addEventListener("pointerup", () => { game.zoneHold = false; });
 window.addEventListener("pointercancel", () => { game.zoneHold = false; });
