@@ -170,7 +170,9 @@ const game = {
   citySlide: 0,         // 0..1 — выдвижение вкладки города из левого края
   leave: null,          // анимация ухода в город { phase, t, offsetX, ... }
   village: null,        // сцена деревни: { phase: enter|idle|leave|after, offsetX, phaseW, handPoint, bucketSwing }
-  signHover: false,     // курсор на указателе «МАГАЗИН»
+  signHover: false,     // курсор на табличке «РЫБОЛОВ»
+  lakeSignHover: false, // курсор на табличке «ОЗЕРО»
+  shopDoorHover: false, // курсор на двери лавки
   shop: null,           // сцена магазина: { phase, offsetX, items, counterItems, carried, ... }
   hoverItem: -1,        // индекс товара под курсором в магазине
   hoverBait: false,     // курсор на кнопке прикормки
@@ -985,10 +987,83 @@ function drawVillageFence(x1, x2, y) {
 
 // Указатель уменьшен и перенесён на задний план — на лужайку за дорогой
 const VILLAGE_SIGN_XFORM = { x: 948, y: 580, scale: 0.55, poleX: 910, baseY: 616 };
+const SHOP_SIGN_RAW = { x: 798, y: 372, w: 204, h: 66, tip: 32 };
+const LAKE_SIGN_RAW = { x: 798, y: 448, w: 204, h: 66, tip: 32 };
+
+function drawVillageSignBoard(raw, label, dir, hover) {
+  // dir: +1 — стрелка вправо (лавка), -1 — стрелка влево (озеро)
+  const x = raw.x, y = raw.y, w = raw.w, h = raw.h, tip = raw.tip;
+  ctx.save();
+  if (hover) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.95)";
+    ctx.shadowBlur = 20;
+  }
+  ctx.beginPath();
+  if (dir > 0) {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w + tip, y + h / 2);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+  } else {
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + w, y);
+    ctx.lineTo(x + w, y + h);
+    ctx.lineTo(x, y + h);
+    ctx.lineTo(x - tip, y + h / 2);
+  }
+  ctx.closePath();
+  const bg = ctx.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, hover ? "#fff0c2" : "#f3d9a4");
+  bg.addColorStop(0.5, hover ? "#eccf8c" : "#e1bf80");
+  bg.addColorStop(1, hover ? "#cfa566" : "#bd935a");
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = hover ? 5 : 4;
+  ctx.strokeStyle = hover ? "#ffe08a" : "#5a381d";
+  ctx.stroke();
+  // прожилки и гвозди
+  ctx.strokeStyle = "rgba(90, 56, 29, 0.28)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x + 8, y + 10); ctx.lineTo(x + w - 8, y + 10);
+  ctx.moveTo(x + 8, y + h - 10); ctx.lineTo(x + w - 8, y + h - 10);
+  ctx.stroke();
+  for (const nx of [x + 15, x + w - 15]) {
+    ctx.fillStyle = "#52341b";
+    ctx.beginPath();
+    ctx.arc(nx, y + h / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // надпись
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 34px Segoe UI, Arial";
+  if (hover) {
+    ctx.fillStyle = "rgba(255, 245, 205, 0.7)";
+    ctx.fillText(label, x + w / 2 + 2, y + h / 2 + 2);
+  }
+  ctx.fillStyle = "#3a2212";
+  ctx.fillText(label, x + w / 2, y + h / 2);
+  // засечки-стрелка
+  ctx.strokeStyle = "rgba(90, 56, 29, 0.5)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  if (dir > 0) {
+    ctx.moveTo(x + w + 8, y + h / 2);
+    ctx.lineTo(x + w + tip - 8, y + h / 2);
+  } else {
+    ctx.moveTo(x - tip + 8, y + h / 2);
+    ctx.lineTo(x - 8, y + h / 2);
+  }
+  ctx.stroke();
+  ctx.textBaseline = "alphabetic";
+  ctx.restore();
+}
 
 function drawVillageSign() {
   const tr = VILLAGE_SIGN_XFORM;
-  const r = shopSignRect();
   const poleX = tr.poleX, baseY = tr.baseY, topY = 342;
   ctx.save();
   ctx.translate(tr.x, tr.y);
@@ -1037,63 +1112,10 @@ function drawVillageSign() {
   ctx.arc(poleX - 2, topY - 6, 4, 0, Math.PI * 2);
   ctx.fill();
 
-  // доска-стрелка «МАГАЗИН»
-  const x = r.x, y = r.y, w = r.w, h = r.h, tip = r.tip;
-  const hover = game.signHover && game.village && game.village.phase === "idle";
-  ctx.save();
-  if (hover) {
-    ctx.shadowColor = "rgba(255, 222, 130, 0.95)";
-    ctx.shadowBlur = 20;
-  }
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + w, y);
-  ctx.lineTo(x + w + tip, y + h / 2);
-  ctx.lineTo(x + w, y + h);
-  ctx.lineTo(x, y + h);
-  ctx.closePath();
-  const bg = ctx.createLinearGradient(0, y, 0, y + h);
-  bg.addColorStop(0, "#f3d9a4");
-  bg.addColorStop(0.5, "#e1bf80");
-  bg.addColorStop(1, "#bd935a");
-  ctx.fillStyle = bg;
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.lineWidth = hover ? 5 : 4;
-  ctx.strokeStyle = hover ? "#ffe08a" : "#5a381d";
-  ctx.stroke();
-  // прожилки и гвозди
-  ctx.strokeStyle = "rgba(90, 56, 29, 0.28)";
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.moveTo(x + 8, y + 10); ctx.lineTo(x + w - 8, y + 10);
-  ctx.moveTo(x + 6, y + h - 10); ctx.lineTo(x + w - 8, y + h - 10);
-  ctx.stroke();
-  for (const nx of [x + 15, x + w - 15]) {
-    ctx.fillStyle = "#52341b";
-    ctx.beginPath();
-    ctx.arc(nx, y + h / 2, 3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  // надпись
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "bold 34px Segoe UI, Arial";
-  if (hover) {
-    ctx.fillStyle = "rgba(255, 245, 205, 0.7)";
-    ctx.fillText("РЫБОЛОВ", x + w / 2 + 2, y + h / 2 + 2);
-  }
-  ctx.fillStyle = "#3a2212";
-  ctx.fillText("РЫБОЛОВ", x + w / 2, y + h / 2);
-  // засечки-стрелка
-  ctx.strokeStyle = "rgba(90, 56, 29, 0.5)";
-  ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(x + w + 8, y + h / 2);
-  ctx.lineTo(x + w + tip - 8, y + h / 2);
-  ctx.stroke();
-  ctx.textBaseline = "alphabetic";
-  ctx.restore();
+  // две доски-стрелки: «РЫБОЛОВ» направо и «ОЗЕРО» налево
+  const idle = game.village && game.village.phase === "idle";
+  drawVillageSignBoard(SHOP_SIGN_RAW, "РЫБОЛОВ", 1, idle && game.signHover);
+  drawVillageSignBoard(LAKE_SIGN_RAW, "ОЗЕРО", -1, idle && game.lakeSignHover);
   ctx.restore();
 }
 
@@ -1281,8 +1303,13 @@ function drawVillageHud() {
   ctx.fillText("Деревня — главная улица", 44, 55);
 
   let hint = "";
-  if (game.village && game.village.phase === "idle") hint = "Нажми на указатель «РЫБОЛОВ» — продать улов";
-  else if (game.village && game.village.phase === "leave") hint = "Идёт к магазину…";
+  if (game.village && game.village.phase === "idle") {
+    if (game.signHover) hint = "РЫБОЛОВ — рыболовная лавка, продать улов";
+    else if (game.lakeSignHover) hint = "ОЗЕРО — вернуться на причал";
+    else hint = "Указатель: «РЫБОЛОВ» — лавка · «ОЗЕРО» — причал";
+  }
+  else if (game.village && game.village.phase === "leave") hint = "Идёт в рыболовную лавку…";
+  else if (game.village && game.village.phase === "toPier") hint = "Возвращается к озеру, на причал…";
   else if (game.village && game.village.phase === "after") hint = "Он ушёл в магазин";
   if (hint) {
     ctx.textAlign = "center";
@@ -1894,6 +1921,36 @@ function drawShopScene() {
   ctx.strokeStyle = "#5a371c";
   ctx.lineWidth = 2;
   ctx.stroke();
+  // табличка «ВЫХОД» над дверью
+  const doorHover = shopCanExit() && game.shopDoorHover;
+  ctx.save();
+  if (doorHover) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
+    ctx.shadowBlur = 16;
+  }
+  ctx.fillStyle = doorHover ? "#476b4a" : "#2f4a34";
+  roundRect(62, 194, 92, 26, 4);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = doorHover ? "#ffe08a" : "#c89557";
+  ctx.lineWidth = 2;
+  roundRect(62, 194, 92, 26, 4);
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 13px Segoe UI, Arial";
+  ctx.fillStyle = "#f3e3bd";
+  ctx.fillText("ВЫХОД", 108, 208);
+  ctx.textBaseline = "alphabetic";
+  if (doorHover) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = "#ffe08a";
+    ctx.lineWidth = 4;
+    roundRect(34, 226, 148, 328, 8);
+    ctx.stroke();
+  }
+  ctx.restore();
   // придверный коврик
   ctx.fillStyle = "#6d3b2c";
   ctx.beginPath();
@@ -2165,8 +2222,9 @@ function drawShopHud() {
     else if (sp.phase === "toCounter") hint = "Несёт ведро с уловом к рыболову…";
     else if (sp.phase === "counter") hint = game.bucketFish.length ? "Показывает рыболову, что в ведре…" : "В ведре пусто — рыболов разводит руками";
     else if (sp.phase === "sell") hint = "Рыболов оценивает улов: вес и размер…";
-    else if (sp.phase === "sold") hint = "Улов продан! Нажми «Выйти на пирс»";
-    else if (sp.phase === "leave") hint = "Возвращается на пирс…";
+    else if (sp.phase === "sold") hint = "Улов продан! Нажми «Выйти в деревню» или на дверь";
+    else if (sp.phase === "leave") hint = "Выходит из лавки в деревню…";
+    if (game.shopDoorHover && shopCanExit()) hint = "Клик по двери — выйти в деревню";
   }
   const canExit = shopCanExit();
   if (hint) {
@@ -2192,7 +2250,7 @@ function drawShopHud() {
     ctx.textAlign = "center";
     ctx.font = "bold 18px Segoe UI, Arial";
     ctx.fillStyle = "#f6e3bb";
-    ctx.fillText("Выйти на пирс", W / 2, b.y + 29);
+    ctx.fillText("Выйти в деревню", W / 2, b.y + 29);
   }
   ctx.restore();
 }
@@ -3275,6 +3333,9 @@ function enterVillage() {
   game.cityHover = false;
   game.hoverBucket = false;
   game.signHover = false;
+  game.lakeSignHover = false;
+  game.shopDoorHover = false;
+  game.shopExitHover = false;
   game.stow = null;
   game.cabinetOpen = 0;
   game.bucketSplash = 0;
@@ -3296,11 +3357,11 @@ function enterVillage() {
   updateVillage(0);
 }
 
-function setVillageWalkPose(vl) {
+function setVillageWalkPose(vl, facingLeft) {
   const swing = Math.sin(vl.phaseW);
   const pose = {
     offsetX: vl.offsetX,
-    facingLeft: false,
+    facingLeft: !!facingLeft,
     hipDrop: 0.9 * Math.abs(Math.cos(vl.phaseW)) * 0.9 + 0.4,
     lean0: 3,
     bend1: 1,
@@ -3381,10 +3442,24 @@ function updateVillage(dt) {
       vl.offsetX = VILLAGE_EXIT_X;
       vl.handPoint = null;
       game.signHover = false;
+      game.lakeSignHover = false;
       enterShop();
       return;
     }
     setVillageWalkPose(vl);
+  } else if (vl.phase === "toPier") {
+    // Уходит влево за кадр — обратно к озеру и причалу
+    vl.t += dt;
+    vl.offsetX -= VILLAGE_SPEED * dt;
+    vl.phaseW += dt * 9.4;
+    if (vl.offsetX <= VILLAGE_START_X) {
+      vl.handPoint = null;
+      game.signHover = false;
+      game.lakeSignHover = false;
+      returnToPierFromVillage();
+      return;
+    }
+    setVillageWalkPose(vl, true);
   } else if (vl.phase === "after") {
     game.rigPose = null;
     game.rigMatrices = null;
@@ -3399,24 +3474,75 @@ function startVillageLeave() {
   vl.phaseW = 0;
   vl.t = 0;
   game.signHover = false;
+  game.lakeSignHover = false;
 }
 
-// Точка попадания по табличке «МАГАЗИН»
-function shopSignRect() {
+function startVillageToLake() {
+  const vl = game.village;
+  if (game.state !== "village" || !vl || vl.phase !== "idle") return;
+  vl.phase = "toPier";
+  vl.phaseW = 0;
+  vl.t = 0;
+  game.signHover = false;
+  game.lakeSignHover = false;
+}
+
+function returnToPierFromVillage() {
+  game.scene = "fishing";
+  game.village = null;
+  game.shop = null;
+  game.stow = null;
+  game.hangingFish = null;
+  game.bobber = null;
+  game.returnWalk = null;
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
+  game.bucketTaken = false;
+  game.bucketSplash = 0;
+  game.cabinetOpen = 0;
+  game.standX = 0;
+  game.hoverBucket = false;
+  game.cityHover = false;
+  game.signHover = false;
+  game.lakeSignHover = false;
+  game.shopExitHover = false;
+  game.shopDoorHover = false;
+  game.hoverItem = -1;
+  game.hoverBait = false;
+  setState("idle");
+}
+
+// Экранные прямоугольники табличек указателя
+function signScreenRect(raw) {
   const t = VILLAGE_SIGN_XFORM;
   return {
-    x: t.x + (798 - t.poleX) * t.scale,
-    y: t.y + (372 - t.baseY) * t.scale,
-    w: 204 * t.scale,
-    h: 66 * t.scale,
-    tip: 32 * t.scale
+    x: t.x + (raw.x - t.poleX) * t.scale,
+    y: t.y + (raw.y - t.baseY) * t.scale,
+    w: raw.w * t.scale,
+    h: raw.h * t.scale,
+    tip: raw.tip * t.scale
   };
+}
+
+function shopSignRect() {
+  return signScreenRect(SHOP_SIGN_RAW);
+}
+
+function lakeSignRect() {
+  return signScreenRect(LAKE_SIGN_RAW);
 }
 
 function pointInShopSign(pt) {
   const r = shopSignRect();
-  return pt.x >= r.x - 8 && pt.x <= r.x + r.w + r.tip + 8 &&
-         pt.y >= r.y - 8 && pt.y <= r.y + r.h + 8;
+  return pt.x >= r.x - 4 && pt.x <= r.x + r.w + r.tip + 4 &&
+         pt.y >= r.y - 2 && pt.y <= r.y + r.h + 2;
+}
+
+function pointInLakeSign(pt) {
+  const r = lakeSignRect();
+  return pt.x >= r.x - r.tip - 4 && pt.x <= r.x + r.w + 4 &&
+         pt.y >= r.y - 2 && pt.y <= r.y + r.h + 2;
 }
 
 // ---------- МАГАЗИН: ЛОГИКА И ТОВАРЫ ----------
@@ -3494,6 +3620,7 @@ function bucketSaleInfo() {
 }
 
 const SHOP_EXIT_BTN = { x: W / 2 - 112, y: H - 70, w: 224, h: 44 };
+const SHOP_DOOR_RECT = { x: 34, y: 226, w: 148, h: 328 };
 
 function shopCanExit() {
   const sp = game.shop;
@@ -3506,6 +3633,12 @@ function pointInShopExit(pt) {
   return pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
 }
 
+function pointInShopDoor(pt) {
+  if (!shopCanExit()) return false;
+  const d = SHOP_DOOR_RECT;
+  return pt.x >= d.x && pt.x <= d.x + d.w && pt.y >= d.y && pt.y <= d.y + d.h;
+}
+
 function startShopExit() {
   const sp = game.shop;
   if (!shopCanExit()) return;
@@ -3513,28 +3646,15 @@ function startShopExit() {
   sp.t = 0;
   sp.phaseW = 0;
   game.shopExitHover = false;
+  game.shopDoorHover = false;
 }
 
-function returnToPierFromShop() {
-  game.scene = "fishing";
+function returnToVillageFromShop() {
   game.shop = null;
-  game.village = null;
-  game.stow = null;
-  game.hangingFish = null;
-  game.bobber = null;
-  game.returnWalk = null;
-  game.rigPose = null;
-  game.rigMatrices = null;
-  game.rigTip = null;
-  game.bucketTaken = false;
-  game.bucketSplash = 0;
-  game.standX = 0;
-  game.hoverBucket = false;
-  game.cityHover = false;
-  game.signHover = false;
   game.shopExitHover = false;
+  game.shopDoorHover = false;
   game.hoverItem = -1;
-  setState("idle");
+  enterVillage();
 }
 
 function enterShop() {
@@ -3543,6 +3663,7 @@ function enterShop() {
   game.hoverBucket = false;
   game.signHover = false;
   game.hoverItem = -1;
+  game.shopDoorHover = false;
   game.stow = null;
   game.cabinetOpen = 0;
   game.bucketSplash = 0;
@@ -3823,13 +3944,13 @@ function updateShop(dt) {
     sp.t += dt;
     setShopIdlePose(sp);
   } else if (sp.phase === "leave") {
-    // С пустым ведром уходит из лавки и возвращается на пирс
+    // Выходит через дверь лавки и возвращается на улицу деревни
     sp.t += dt;
     sp.phaseW += dt * 9.4;
     sp.offsetX -= SHOP_SPEED * dt;
     setShopWalkPose(sp, true);
     if (sp.offsetX <= SHOP_START_X) {
-      returnToPierFromShop();
+      returnToVillageFromShop();
       return;
     }
   }
@@ -8103,7 +8224,10 @@ function updateHover(pt) {
   const overBait = game.state === "idle" && pointInBaitButton(pt);
   const overSign = game.scene === "village" && game.state === "village" && game.village &&
     game.village.phase === "idle" && pointInShopSign(pt);
+  const overLakeSign = game.scene === "village" && game.state === "village" && game.village &&
+    game.village.phase === "idle" && pointInLakeSign(pt);
   const overShopExit = pointInShopExit(pt);
+  const overShopDoor = pointInShopDoor(pt);
   const st = game.stow;
   const invOpen = st && st.invOpen !== false;
   const clickClose = bucketSeated() && (bucketFull()
@@ -8113,9 +8237,11 @@ function updateHover(pt) {
   game.cityHover = overCity;
   game.hoverBait = overBait;
   game.signHover = overSign;
+  game.lakeSignHover = overLakeSign;
   game.hoverItem = -1;
   game.shopExitHover = overShopExit;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overSign || overShopExit || overBait) ? "pointer" : "default";
+  game.shopDoorHover = overShopDoor;
+  canvas.style.cursor = (overBucket || overCity || clickClose || overSign || overLakeSign || overShopExit || overShopDoor || overBait) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -8146,18 +8272,15 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   if (game.state === "village") {
-    if (game.village && game.village.phase === "idle" && pointInShopSign(pt)) {
-      startVillageLeave();
+    if (game.village && game.village.phase === "idle") {
+      if (pointInShopSign(pt)) startVillageLeave();
+      else if (pointInLakeSign(pt)) startVillageToLake();
     }
     updateHover(pt);
     return;
   }
   if (game.state === "shop") {
-    if (pointInShopExit(pt)) {
-      startShopExit();
-    } else if (shopCanExit() && pt.x >= 34 && pt.x <= 182 && pt.y >= 226 && pt.y <= 554) {
-      startShopExit();
-    }
+    if (pointInShopExit(pt) || pointInShopDoor(pt)) startShopExit();
     updateHover(pt);
     return;
   }
@@ -8199,8 +8322,10 @@ canvas.addEventListener("pointerleave", () => {
   game.hoverBucket = false;
   game.cityHover = false;
   game.signHover = false;
+  game.lakeSignHover = false;
   game.hoverItem = -1;
   game.shopExitHover = false;
+  game.shopDoorHover = false;
   game.hoverBait = false;
   canvas.style.cursor = "default";
 });
