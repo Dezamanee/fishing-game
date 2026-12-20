@@ -1341,6 +1341,7 @@ function updateStow(dt) {
     const pose = {
       offsetX: st.offsetX,
       facingLeft: false, // возвращается вправо, спиной к ведру — лицом по ходу
+      faceScaleX: -Math.cos(Math.PI * Math.min(1, st.t / 0.22)), // плавный разворот из влево в вправо
       hipDrop: 0.9 * Math.abs(Math.cos(st.phaseW)) * amp,
       lean0: 3 * settle,
       bend1: 1 * settle,
@@ -4034,6 +4035,7 @@ const BUCKET_KNEEL_POSE = {
 
 function mixBucketPose(a, b, k) {
   const pose = mixStowPose(a, b, k);
+  pose.offsetX = (a.offsetX || 0) + ((b.offsetX || 0) - (a.offsetX || 0)) * k;
   pose.kneel = (a.kneel || 0) + ((b.kneel || 0) - (a.kneel || 0)) * k;
   pose.footOffsetL = (a.footOffsetL || 0) + ((b.footOffsetL || 0) - (a.footOffsetL || 0)) * k;
   return pose;
