@@ -3407,8 +3407,8 @@ function drawLineAndBobber() {
   const bend = game.lineBend;
   const cx = (tip.x + b.x) / 2 + bend.x;
   const cy = (tip.y + b.y) / 2 + bend.y;
-  ctx.strokeStyle = "rgba(240, 240, 240, 0.85)";
-  ctx.lineWidth = 1.5;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.96)";
+  ctx.lineWidth = 1.8;
   ctx.beginPath();
   ctx.moveTo(tip.x, tip.y);
   ctx.quadraticCurveTo(cx, cy, b.x, b.y);
@@ -4070,7 +4070,7 @@ function drawHangingFish() {
   const my = tip.y + Math.cos(rad) * hangLen;
 
   ctx.save();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.96)";
   ctx.lineWidth = 2;
   ctx.beginPath();
   ctx.moveTo(tip.x, tip.y);
