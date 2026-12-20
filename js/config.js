@@ -235,13 +235,13 @@ const CONFIG = {
 
   // ---------- РЫБЫ ----------
   // Цвета можно менять или потом заменить рисованными спрайтами.
-  fish: [
-    { name: "Окунь",      color: "#7fa33a", minWeight: 0.15, maxWeight: 0.45, chance: 40 },
-    { name: "Карась",     color: "#d8b04a", minWeight: 0.2,  maxWeight: 0.8,  chance: 30 },
-    { name: "Щука",       color: "#4f7a4a", minWeight: 1.0,  maxWeight: 4.5,  chance: 15 },
-    { name: "Лещ",        color: "#9aa7b5", minWeight: 0.4,  maxWeight: 1.8,  chance: 10 },
-    { name: "Сом",        color: "#5d4a3a", minWeight: 3.0,  maxWeight: 12.0, chance: 5 }
-  ],
+    fish: [
+      { name: "Окунь",      color: "#7fa33a", minWeight: 0.15, maxWeight: 0.45, price: 120, chance: 40 },
+      { name: "Карась",     color: "#d8b04a", minWeight: 0.2,  maxWeight: 0.8,  price: 90,  chance: 30 },
+      { name: "Щука",       color: "#4f7a4a", minWeight: 1.0,  maxWeight: 4.5,  price: 240, chance: 15 },
+      { name: "Лещ",        color: "#9aa7b5", minWeight: 0.4,  maxWeight: 1.8,  price: 170, chance: 10 },
+      { name: "Сом",        color: "#5d4a3a", minWeight: 3.0,  maxWeight: 12.0, price: 360, chance: 5 }
+    ],
 
   // ---------- ЦВЕТА ФОНА (можно вынести в картинки позже) ----------
   colors: {
