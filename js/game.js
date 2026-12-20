@@ -3567,16 +3567,18 @@ function drawRigFisherman() {
 }
 
 // Удочка, лежащая на настиле, пока рыбак убирает рыбу в ведро:
-// рукоять слева (в точке хвата), удилище лежит слева направо целиком на пирсе
-const LYING_ROD = { x: 254, y: 601, rot: 0.792 };
+// лежит сбоку слева от рыбака (не пересекает тело), рукоять справа у руки,
+// удилище уходит влево по настилу
+const LYING_ROD = { x: 300, y: 607, rot: -2.349 };
 const DECK_ROD_DEG = LYING_ROD.rot * 180 / Math.PI;
-const DECK_ROD_DEG_MIRROR = DECK_ROD_DEG - 180; // угол удочки для отражённого влево рига
+// Угол удочки в руке для отражённого влево рига, при котором она совпадает с лежащей
+const DECK_ROD_DEG_MIRROR = DECK_ROD_DEG < 0 ? DECK_ROD_DEG + 180 : DECK_ROD_DEG - 180;
 
-// Глубокая поза лицом влево: кисть доходит точно до рукояти (254, 601),
-// а удочка в руке в этот момент совпадает с лежащей на настиле
+// Глубокая поза лицом влево: кисть доходит точно до рукояти (300, 607),
+// а удочка в руке в этот момент совпадает с лежащей сбоку на настиле
 const STOW_DEEP_LEFT_POSE = {
   offsetX: 0, facingLeft: true, hipDrop: 30, lean0: 80, bend1: 15, bend2: 5, headTilt: 2.5,
-  armR: -88, elbowR: 0, armL: -75, elbowL: 0, rod: DECK_ROD_DEG_MIRROR
+  armR: -68, elbowR: 20, armL: -75, elbowL: 0, rod: DECK_ROD_DEG_MIRROR
 };
 const STOW_STAND_POSE = {
   offsetX: 0, facingLeft: false, hipDrop: 0, lean0: 0, bend1: 0, bend2: 0, headTilt: 0,
