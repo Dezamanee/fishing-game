@@ -181,6 +181,7 @@ const game = {
   storeItemHover: -1,   // товар под курсором в окне обычного магазина
   store: null,          // сцена обычного магазина: { phase, offsetX, sellerOpen, ... }
   pantry: {},           // купленные продукты из обычного магазина: { id: количество }
+  groceriesBag: false,  // пакет с продуктами взят из обычного магазина
   hoverItem: -1,        // индекс товара на полке под курсором в магазине
   shopkeeperHover: false, // курсор на продавце за прилавком
   sellerHover: -1,      // товар под курсором в окне покупки у продавца
@@ -2056,6 +2057,135 @@ function drawShopPlacedItems(sp) {
   }
 }
 
+// Общая дверь магазинов: открывается при выходе, за ней видна улица
+const DOOR_OPEN_START_X = -55;
+const DOOR_CENTER_X = (108 - C.fisherman.x) / C.fisherman.scale;
+function interiorDoorOpenK(offsetX) {
+  const raw = (DOOR_OPEN_START_X - offsetX) / (DOOR_OPEN_START_X - DOOR_CENTER_X);
+  return easeInOutQuad(Math.max(0, Math.min(1, raw)));
+}
+function drawInteriorDoor(openK, hover) {
+  const k = Math.max(0, Math.min(1, openK || 0));
+  ctx.save();
+  // проём и коробка
+  ctx.fillStyle = "#3b2513";
+  roundRect(34, 226, 148, 328, 8);
+  ctx.fill();
+  // внутренность проёма / улица за дверью
+  ctx.save();
+  ctx.beginPath();
+  roundRect(42, 234, 132, 320, 6);
+  ctx.clip();
+  if (k > 0.01) {
+    const sky = ctx.createLinearGradient(0, 234, 0, 554);
+    sky.addColorStop(0, "#c7e6f5");
+    sky.addColorStop(0.55, "#e9f3da");
+    sky.addColorStop(0.56, "#9bb87d");
+    sky.addColorStop(1, "#7b9863");
+    ctx.fillStyle = sky;
+    ctx.fillRect(42, 234, 132, 320);
+    ctx.fillStyle = "rgba(116, 146, 108, 0.65)";
+    ctx.beginPath();
+    ctx.moveTo(42, 392);
+    ctx.quadraticCurveTo(108, 350, 174, 390);
+    ctx.lineTo(174, 434);
+    ctx.lineTo(42, 434);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#d7bf92";
+    ctx.beginPath();
+    ctx.moveTo(82, 554);
+    ctx.lineTo(98, 414);
+    ctx.lineTo(122, 414);
+    ctx.lineTo(150, 554);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = "#5b3d23";
+    ctx.fillRect(42, 234, 132, 320);
+  }
+  ctx.restore();
+  // дверное полотно на петле слева: при открытии поворачивается ребром
+  if (k < 0.995) {
+    const leafScale = 1 - 0.84 * k;
+    ctx.save();
+    ctx.translate(42, 0);
+    ctx.scale(leafScale, 1);
+    ctx.translate(-42, 0);
+    ctx.fillStyle = "#7a4d28";
+    roundRect(42, 234, 132, 320, 6);
+    ctx.fill();
+    ctx.fillStyle = "#8f5f36";
+    roundRect(54, 248, 108, 132, 4);
+    ctx.fill();
+    ctx.fillStyle = "#6d4828";
+    roundRect(54, 394, 108, 146, 4);
+    ctx.fill();
+    const doorGlass = ctx.createLinearGradient(0, 256, 0, 372);
+    doorGlass.addColorStop(0, "#bfe0f3");
+    doorGlass.addColorStop(1, "#7ca6be");
+    ctx.fillStyle = doorGlass;
+    roundRect(64, 258, 88, 112, 3);
+    ctx.fill();
+    ctx.strokeStyle = "#3a2614";
+    ctx.lineWidth = 3;
+    ctx.strokeRect(64, 258, 88, 112);
+    ctx.beginPath();
+    ctx.moveTo(108, 258);
+    ctx.lineTo(108, 370);
+    ctx.stroke();
+    ctx.fillStyle = "#e0b24a";
+    ctx.beginPath();
+    ctx.arc(154, 404, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#5a371c";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.restore();
+  }
+  // наличник поверх полотна
+  ctx.fillStyle = "#6b4424";
+  ctx.fillRect(34, 226, 10, 328);
+  ctx.fillRect(174, 226, 8, 328);
+  ctx.fillRect(34, 226, 148, 10);
+  ctx.fillStyle = "rgba(255, 232, 190, 0.25)";
+  ctx.fillRect(38, 230, 3, 320);
+  ctx.strokeStyle = "#28170c";
+  ctx.lineWidth = 2;
+  roundRect(34, 226, 148, 328, 4);
+  ctx.stroke();
+  // табличка «ВЫХОД» над дверью
+  ctx.save();
+  if (hover) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
+    ctx.shadowBlur = 16;
+  }
+  ctx.fillStyle = hover ? "#476b4a" : "#2f4a34";
+  roundRect(62, 194, 92, 26, 4);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = hover ? "#ffe08a" : "#c89557";
+  ctx.lineWidth = 2;
+  roundRect(62, 194, 92, 26, 4);
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 13px Segoe UI, Arial";
+  ctx.fillStyle = "#f3e3bd";
+  ctx.fillText("ВЫХОД", 108, 208);
+  ctx.textBaseline = "alphabetic";
+  if (hover) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
+    ctx.shadowBlur = 18;
+    ctx.strokeStyle = "#ffe08a";
+    ctx.lineWidth = 4;
+    roundRect(34, 226, 148, 328, 8);
+    ctx.stroke();
+  }
+  ctx.restore();
+  ctx.restore();
+}
+
 function drawShopScene() {
   const sp = game.shop;
   // стены
@@ -2100,68 +2230,8 @@ function drawShopScene() {
   ctx.fillStyle = "#f0dcb0";
   ctx.fillText("РЫБОЛОВ · СКУПКА РЫБЫ", 610, 122);
 
-  // дверь слева
-  ctx.fillStyle = "#3b2513";
-  roundRect(34, 226, 148, 328, 8);
-  ctx.fill();
-  ctx.fillStyle = "#7a4d28";
-  roundRect(42, 234, 132, 320, 6);
-  ctx.fill();
-  ctx.fillStyle = "#8f5f36";
-  roundRect(54, 248, 108, 132, 4);
-  ctx.fill();
-  ctx.fillStyle = "#6d4828";
-  roundRect(54, 394, 108, 146, 4);
-  ctx.fill();
-  const doorGlass = ctx.createLinearGradient(0, 256, 0, 372);
-  doorGlass.addColorStop(0, "#bfe0f3");
-  doorGlass.addColorStop(1, "#7ca6be");
-  ctx.fillStyle = doorGlass;
-  roundRect(64, 258, 88, 112, 3);
-  ctx.fill();
-  ctx.strokeStyle = "#3a2614";
-  ctx.lineWidth = 3;
-  ctx.strokeRect(64, 258, 88, 112);
-  ctx.beginPath();
-  ctx.moveTo(108, 258); ctx.lineTo(108, 370);
-  ctx.stroke();
-  ctx.fillStyle = "#e0b24a";
-  ctx.beginPath();
-  ctx.arc(154, 404, 7, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "#5a371c";
-  ctx.lineWidth = 2;
-  ctx.stroke();
-  // табличка «ВЫХОД» над дверью
-  const doorHover = shopCanExit() && game.shopDoorHover;
-  ctx.save();
-  if (doorHover) {
-    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
-    ctx.shadowBlur = 16;
-  }
-  ctx.fillStyle = doorHover ? "#476b4a" : "#2f4a34";
-  roundRect(62, 194, 92, 26, 4);
-  ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = doorHover ? "#ffe08a" : "#c89557";
-  ctx.lineWidth = 2;
-  roundRect(62, 194, 92, 26, 4);
-  ctx.stroke();
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "bold 13px Segoe UI, Arial";
-  ctx.fillStyle = "#f3e3bd";
-  ctx.fillText("ВЫХОД", 108, 208);
-  ctx.textBaseline = "alphabetic";
-  if (doorHover) {
-    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
-    ctx.shadowBlur = 18;
-    ctx.strokeStyle = "#ffe08a";
-    ctx.lineWidth = 4;
-    roundRect(34, 226, 148, 328, 8);
-    ctx.stroke();
-  }
-  ctx.restore();
+  // дверь слева (открывается при выходе)
+  drawInteriorDoor(sp ? sp.doorOpen || 0 : 0, shopCanExit() && game.shopDoorHover);
   // придверный коврик
   ctx.fillStyle = "#6d3b2c";
   ctx.beginPath();
@@ -4056,7 +4126,7 @@ function pointInVillageStore(pt) {
   return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
 }
 
-function enterVillage(fromRight) {
+function enterVillage(fromRight, hasBag) {
   game.scene = "village";
   game.cityHover = false;
   game.hoverBucket = false;
@@ -4082,6 +4152,8 @@ function enterVillage(fromRight) {
     phaseW: 0,
     t: 0,
     handPoint: null,
+    bagPoint: null,
+    hasBag: !!hasBag,
     bucketSwing: 0
   };
   updateVillage(0);
@@ -4112,6 +4184,7 @@ function setVillageWalkPose(vl, facingLeft) {
   game.rigMatrices = built.matrices;
   game.rigTip = built.tipScreen;
   vl.handPoint = rigLeftHandPoint(pose, built.matrices);
+  vl.bagPoint = rigHandPoint(pose, built.matrices);
   vl.bucketSwing = swing * 0.06;
 }
 
@@ -4143,6 +4216,7 @@ function setVillageIdlePose(vl, faceScaleX, noLook) {
   game.rigMatrices = built.matrices;
   game.rigTip = built.tipScreen;
   vl.handPoint = rigLeftHandPoint(pose, built.matrices);
+  vl.bagPoint = rigHandPoint(pose, built.matrices);
   vl.bucketSwing = Math.sin(vl.t * 1.6) * 0.025;
 }
 
@@ -4525,24 +4599,55 @@ function pointInShopDoor(pt) {
   return pt.x >= d.x && pt.x <= d.x + d.w && pt.y >= d.y && pt.y <= d.y + d.h;
 }
 
+const SHOP_GEAR_PICK_X = -47; // место у двери, где лежат удочка и ведро
+function beginShopExitToGear(sp) {
+  sp.doorOpen = 0;
+  if (sp.gearPlaced || sp.bucketPlaced) {
+    sp.targetOffset = SHOP_GEAR_PICK_X;
+    sp.walkLeft = sp.targetOffset < sp.offsetX;
+    sp.phase = "exitToGear";
+    sp.t = 0;
+    sp.phaseW = 0;
+  } else {
+    sp.phase = "leave";
+    sp.t = 0;
+    sp.phaseW = 0;
+  }
+}
 function startShopExit() {
   const sp = game.shop;
   if (!shopCanExit()) return;
-  sp.phase = "leave";
-  sp.t = 0;
-  sp.phaseW = 0;
+  sp.sellerOpen = false;
+  sp.sellerHover = -1;
+  game.sellerHover = -1;
   game.shopExitHover = false;
   game.shopDoorHover = false;
+  sp.doorOpen = 0;
+  sp.exitBag = false;
+  sp.bagCount = 0;
+  sp.bagHand = null;
+  sp.gearTaken = false;
+  if (sp.placed && sp.placed.length > 0) {
+    const hasChair = sp.placed.some((p) => shopItemIsChair(p.item));
+    sp.targetOffset = hasChair ? 230 : SHOP_PLACE_X;
+    sp.walkLeft = sp.targetOffset < sp.offsetX;
+    sp.phase = "exitToItems";
+    sp.t = 0;
+    sp.phaseW = 0;
+  } else {
+    beginShopExitToGear(sp);
+  }
 }
 
 function returnToVillageFromShop() {
+  const hadBag = !!(game.shop && game.shop.exitBag);
   game.shop = null;
   game.shopExitHover = false;
   game.shopDoorHover = false;
   game.hoverItem = -1;
   game.shopkeeperHover = false;
   game.sellerHover = -1;
-  enterVillage(true);
+  enterVillage(true, hadBag);
 }
 
 function enterShop() {
@@ -4590,7 +4695,12 @@ function enterShop() {
     itemPlaced: false,
     sellerOpen: false,
     sellerHover: -1,
-    pendingSell: false
+    pendingSell: false,
+    doorOpen: 0,
+    exitBag: false,
+    bagCount: 0,
+    bagHand: null,
+    gearTaken: false
   };
   updateShop(0);
 }
@@ -4626,6 +4736,7 @@ function setShopWalkPose(sp, facingLeft) {
   const built = setShopPose(pose);
   sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
   sp.bucketSwing = swing * 0.05;
+  sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
 }
 
 function setShopIdlePose(sp) {
@@ -4651,6 +4762,7 @@ function setShopIdlePose(sp) {
   const built = setShopPose(pose);
   sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
   sp.bucketSwing = Math.sin(sp.t * 1.6) * 0.025;
+  sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
 }
 
 function setShopGearStandPose(sp, faceScaleX) {
@@ -5183,16 +5295,130 @@ function updateShop(dt) {
       sp.phaseW = 0;
       setShopIdlePose(sp);
     }
+  } else if (sp.phase === "exitToItems") {
+    // Идёт собирать купленные вещи
+    sp.t += dt;
+    sp.phaseW += dt * 9.4;
+    const target = sp.targetOffset;
+    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+    setShopWalkPose(sp, sp.walkLeft);
+    if (Math.abs(sp.offsetX - target) < 0.5) {
+      sp.offsetX = target;
+      sp.phase = "exitTakeItems";
+      sp.t = 0;
+      sp.phaseW = 0;
+    }
+  } else if (sp.phase === "exitTakeItems") {
+    // Наклоняется, собирает все покупки в пакет
+    const dur = 1.05;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    const T1 = 0.42, T2 = 0.6;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    const pose = {
+      offsetX: sp.offsetX,
+      facingLeft: false,
+      hipDrop: 0.4 + 24 * bend,
+      lean0: 2 + 32 * bend,
+      bend1: 1 + 6 * bend,
+      bend2: 0.5 + 3 * bend,
+      headTilt: 3 * bend,
+      armR: 4 - 16 * bend,
+      elbowR: -16,
+      armL: -14 - 12 * bend,
+      elbowL: -16,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
+      phase: 0,
+      stepAmp: 0.04
+    };
+    const built = setShopPose(pose);
+    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+    if (p >= T1 && !sp.exitBag) {
+      sp.exitBag = true;
+      sp.bagCount = sp.placed.length;
+      sp.placed = [];
+    }
+    sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
+    if (p >= 1) beginShopExitToGear(sp);
+  } else if (sp.phase === "exitToGear") {
+    // Идёт к двери за удочкой и ведром
+    sp.t += dt;
+    sp.phaseW += dt * 9.4;
+    const target = sp.targetOffset;
+    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+    setShopWalkPose(sp, sp.walkLeft);
+    if (Math.abs(sp.offsetX - target) < 0.5) {
+      sp.offsetX = target;
+      sp.phase = "exitTakeGear";
+      sp.t = 0;
+      sp.phaseW = 0;
+    }
+  } else if (sp.phase === "exitTakeGear") {
+    // Наклоняется у двери, берёт ведро в левую руку и вскидывает удочку на спину
+    const dur = 1.2;
+    const p = Math.min(1, sp.t / dur);
+    sp.t += dt;
+    const T1 = 0.42, T2 = 0.6;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    if (p >= T1 && !sp.gearTaken) {
+      sp.gearTaken = true;
+      sp.gearPlaced = false;
+      sp.bucketPlaced = false;
+    }
+    const straight = Math.max(0, Math.min(1, (p - T1) / (1 - T1)));
+    const pose = {
+      offsetX: sp.offsetX,
+      facingLeft: true,
+      hipDrop: 0.4 + 37.6 * bend,
+      lean0: 2 + 57 * bend,
+      bend1: 1 + 11 * bend,
+      bend2: 0.5 + 5.5 * bend,
+      headTilt: 4 * bend,
+      armR: 4 + 18 * bend,
+      elbowR: -10,
+      armL: -14 - 4 * bend,
+      elbowL: -16 - 14 * bend,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: sp.gearTaken ? Math.min(1, 0.12 + 0.88 * straight) : 1,
+      phase: 0,
+      stepAmp: 0.04
+    };
+    const built = setShopPose(pose);
+    if (!sp.bucketPlaced) {
+      const hand = rigLeftHandPoint(pose, built.matrices);
+      sp.bucketHand = sp.gearTaken ? { x: hand.x, y: hand.y - 20 * bend } : null;
+      sp.bucketSwing = 0;
+    } else {
+      sp.bucketHand = null;
+    }
+    sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
+    if (p >= 1) {
+      sp.phase = "leave";
+      sp.t = 0;
+      sp.phaseW = 0;
+      sp.doorOpen = 0;
+    }
   } else if (sp.phase === "leave") {
-    // Выходит через дверь лавки и возвращается на улицу деревни
+    // Открывает дверь и выходит с вещами и покупками через проём
     sp.t += dt;
     sp.phaseW += dt * 9.4;
     sp.offsetX -= SHOP_SPEED * dt;
-    if (sp.bucketPlaced && sp.offsetX <= (SHOP_GEAR.bucketX - C.fisherman.x) / C.fisherman.scale) {
-      sp.bucketPlaced = false;
-    }
+    sp.doorOpen = interiorDoorOpenK(sp.offsetX);
     setShopWalkPose(sp, true);
-    if (sp.offsetX <= SHOP_START_X) {
+    if (sp.offsetX <= DOOR_CENTER_X + 0.01) {
       returnToVillageFromShop();
       return;
     }
@@ -5217,7 +5443,7 @@ const STORE_SPEED = 130;
 const STORE_EXIT_BTN = { x: W / 2 - 112, y: H - 70, w: 224, h: 44 };
 const STORE_DOOR_RECT = { x: 34, y: 226, w: 148, h: 328 };
 const STORE_SELLER_RECT = { x: 932, y: 226, w: 148, h: 262 };
-const STORE_SHELF_RECT = { x: 160, y: 250, w: 660, h: 290 };
+const STORE_SHELF_RECT = { x: 190, y: 250, w: 630, h: 290 };
 const STORE_PANEL = { x: 250, y: 168, w: 780, h: 310 };
 
 function storeCanExit() {
@@ -5303,6 +5529,7 @@ function setStoreWalkPose(st, facingLeft) {
   const built = setStoreRig(pose);
   st.handPoint = rigLeftHandPoint(pose, built.matrices);
   st.bucketSwing = swing * 0.05;
+  st.bagHand = st.bagTaken ? rigHandPoint(pose, built.matrices) : null;
 }
 function setStoreIdlePose(st) {
   const breath = Math.sin(st.t * 1.8) * 0.5;
@@ -5320,6 +5547,7 @@ function setStoreIdlePose(st) {
   const built = setStoreRig(pose);
   st.handPoint = rigLeftHandPoint(pose, built.matrices);
   st.bucketSwing = Math.sin(st.t * 1.6) * 0.025;
+  st.bagHand = st.bagTaken ? rigHandPoint(pose, built.matrices) : null;
 }
 
 function enterStore() {
@@ -5353,14 +5581,18 @@ function enterStore() {
     offsetX: STORE_START_X,
     phaseW: 0,
     handPoint: null,
+    bagHand: null,
+    bagTaken: !!game.groceriesBag,
     bucketSwing: 0,
     sellerOpen: false,
-    sellerHover: -1
+    sellerHover: -1,
+    doorOpen: 0
   };
   updateStore(0);
 }
 
 function returnToVillageFromStore() {
+  const hasBag = !!(game.groceriesBag && game.store && game.store.bagTaken);
   game.store = null;
   game.scene = "village";
   game.storeSellerHover = false;
@@ -5377,6 +5609,8 @@ function returnToVillageFromStore() {
     phaseW: 0,
     t: 0,
     handPoint: null,
+    bagPoint: null,
+    hasBag,
     bucketSwing: 0
   };
   updateVillage(0);
@@ -5387,12 +5621,21 @@ function startStoreExit() {
   if (!storeCanExit()) return;
   st.sellerOpen = false;
   st.sellerHover = -1;
-  st.phase = "leave";
-  st.t = 0;
-  st.phaseW = 0;
+  st.doorOpen = 0;
   game.storeSellerHover = false;
   game.storeShelfHover = false;
   game.storeItemHover = -1;
+  const basket = Object.values(game.pantry).reduce((s, n) => s + n, 0);
+  if (basket > 0 && !game.groceriesBag) {
+    st.phase = "takeBag";
+    st.t = 0;
+    st.phaseW = 0;
+  } else {
+    st.bagTaken = !!game.groceriesBag;
+    st.phase = "leave";
+    st.t = 0;
+    st.phaseW = 0;
+  }
 }
 
 function updateStore(dt) {
@@ -5414,12 +5657,56 @@ function updateStore(dt) {
   } else if (st.phase === "idle") {
     st.t += dt;
     setStoreIdlePose(st);
+  } else if (st.phase === "takeBag") {
+    // Берёт у продавца пакет с купленными продуктами
+    const dur = 0.95;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    const T1 = 0.42, T2 = 0.6;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    const pose = {
+      offsetX: st.offsetX,
+      facingLeft: false,
+      hipDrop: 0.4 + 10 * bend,
+      lean0: 1.8 + 20 * bend,
+      bend1: 0.8 + 4 * bend,
+      bend2: 0.4 + 2 * bend,
+      headTilt: 3 * bend,
+      armR: 4 - 28 * bend,
+      elbowR: -10 - 8 * bend,
+      armL: -14,
+      elbowL: -16,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
+      phase: 0,
+      stepAmp: 0.04
+    };
+    const built = setStoreRig(pose);
+    st.handPoint = rigLeftHandPoint(pose, built.matrices);
+    if (p >= T1 && !game.groceriesBag) {
+      game.groceriesBag = true;
+      st.bagTaken = true;
+    }
+    st.bagHand = st.bagTaken ? rigHandPoint(pose, built.matrices) : null;
+    if (p >= 1) {
+      st.phase = "leave";
+      st.t = 0;
+      st.phaseW = 0;
+      st.doorOpen = 0;
+    }
   } else if (st.phase === "leave") {
+    // Открывает дверь и выходит с пакетом покупок через проём
     st.t += dt;
     st.phaseW += dt * 9.4;
     st.offsetX -= STORE_SPEED * dt;
+    st.doorOpen = interiorDoorOpenK(st.offsetX);
     setStoreWalkPose(st, true);
-    if (st.offsetX <= STORE_START_X) {
+    if (st.offsetX <= DOOR_CENTER_X + 0.01) {
       returnToVillageFromStore();
       return;
     }
@@ -5581,16 +5868,16 @@ function drawStoreScene() {
   }
   // стеллаж с продуктами
   ctx.fillStyle = "rgba(20,12,6,0.28)";
-  roundRect(166, 258, 660, 290, 8); ctx.fill();
+  roundRect(196, 258, 630, 290, 8); ctx.fill();
   ctx.fillStyle = "#3a2614";
-  roundRect(160, 250, 660, 290, 8); ctx.fill();
+  roundRect(190, 250, 630, 290, 8); ctx.fill();
   ctx.fillStyle = "#57391f";
-  ctx.fillRect(170, 260, 640, 270);
+  ctx.fillRect(200, 260, 610, 270);
   for (const sy of [390, 520]) {
     ctx.fillStyle = "#8f6039";
-    ctx.fillRect(170, sy, 640, 9);
+    ctx.fillRect(200, sy, 610, 9);
     ctx.fillStyle = "rgba(255,225,175,0.3)";
-    ctx.fillRect(170, sy, 640, 2);
+    ctx.fillRect(200, sy, 610, 2);
   }
   ctx.textAlign = "center";
   ctx.font = "bold 26px Segoe UI, Arial";
@@ -5616,15 +5903,8 @@ function drawStoreScene() {
     roundRect(STORE_SHELF_RECT.x, STORE_SHELF_RECT.y, STORE_SHELF_RECT.w, STORE_SHELF_RECT.h, 8);
     ctx.stroke();
   }
-  // дверь слева
-  ctx.fillStyle = "#6b4a2c";
-  roundRect(64, 258, 88, 232, 4);
-  ctx.fill();
-  ctx.fillStyle = "#4f331d";
-  roundRect(72, 266, 72, 216, 3);
-  ctx.fill();
-  ctx.fillStyle = "#d9b25f";
-  ctx.beginPath(); ctx.arc(133, 380, 4, 0, Math.PI * 2); ctx.fill();
+  // дверь слева (открывается при выходе)
+  drawInteriorDoor(st ? st.doorOpen || 0 : 0, storeCanExit() && game.shopDoorHover);
   // продавец
   drawStorekeeper();
   // прилавок
@@ -10583,6 +10863,111 @@ function drawCarriedBucket() {
   ctx.restore();
 }
 
+// Пакет с покупками в правой руке (при выходе из магазинов и в деревне)
+function drawShoppingBagAt(hand, count, swing) {
+  if (!hand) return;
+  const x = hand.x, y = hand.y;
+  ctx.save();
+  ctx.translate(x, y);
+  if (swing) ctx.rotate(swing);
+  // ручки пакета к кисти
+  ctx.strokeStyle = "#6b4525";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(-11, 16);
+  ctx.quadraticCurveTo(-12, 0, 0, 0);
+  ctx.quadraticCurveTo(12, 0, 11, 16);
+  ctx.stroke();
+  // продукты, выглядывающие из пакета
+  ctx.fillStyle = "#c98f4f";
+  ctx.strokeStyle = "#6b4320";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.ellipse(-9, 10, 5, 12, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#f2efe6";
+  ctx.strokeStyle = "#5a6b78";
+  ctx.beginPath();
+  ctx.rect(2, 2, 9, 15);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#7fa9cf";
+  ctx.fillRect(2, 7, 9, 4);
+  ctx.fillStyle = "#4f7ea8";
+  ctx.fillRect(4, 0, 5, 3);
+  ctx.fillStyle = "#e2c03a";
+  ctx.strokeStyle = "#7a5a1e";
+  ctx.beginPath();
+  ctx.arc(12, 12, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // бумажный пакет
+  const bagGrad = ctx.createLinearGradient(-20, 0, 20, 0);
+  bagGrad.addColorStop(0, "#b98d58");
+  bagGrad.addColorStop(0.45, "#dfba85");
+  bagGrad.addColorStop(1, "#c79a63");
+  ctx.fillStyle = bagGrad;
+  ctx.strokeStyle = "#5a3c20";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(-20, 15);
+  ctx.lineTo(20, 15);
+  ctx.lineTo(17, 52);
+  ctx.lineTo(-17, 52);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // складки и верхний край
+  ctx.strokeStyle = "rgba(80, 52, 24, 0.45)";
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(-18, 21);
+  ctx.lineTo(18, 21);
+  ctx.moveTo(-13, 24);
+  ctx.lineTo(-11, 49);
+  ctx.moveTo(10, 24);
+  ctx.lineTo(9, 49);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 244, 214, 0.28)";
+  ctx.fillRect(-14, 17, 5, 31);
+  if (count > 1) {
+    ctx.fillStyle = "#b2432e";
+    ctx.strokeStyle = "#fff0cf";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(16, 44, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = "bold 11px Segoe UI, Arial";
+    ctx.fillText(String(count), 16, 44);
+    ctx.textBaseline = "alphabetic";
+  }
+  ctx.restore();
+}
+
+function drawCarriedShoppingBag() {
+  let hand = null, count = 0, swing = 0;
+  if (game.scene === "shop" && game.shop && game.shop.exitBag && game.shop.bagHand) {
+    hand = game.shop.bagHand;
+    count = game.shop.bagCount || 1;
+    if (game.shop.phase === "leave") swing = Math.sin(game.shop.phaseW) * 0.05;
+  } else if (game.scene === "store" && game.store && game.store.bagTaken && game.store.bagHand) {
+    hand = game.store.bagHand;
+    count = Math.max(1, Object.values(game.pantry).reduce((s, n) => s + n, 0));
+    if (game.store.phase === "leave") swing = Math.sin(game.store.phaseW) * 0.05;
+  } else if (game.scene === "village" && game.village && game.village.hasBag && game.village.bagPoint) {
+    hand = game.village.bagPoint;
+    count = Math.max(1, Object.values(game.pantry).reduce((s, n) => s + n, 0));
+    swing = (game.village.bucketSwing || 0);
+  }
+  if (hand) drawShoppingBagAt(hand, count, swing);
+}
+
 function drawStowOverlay() {
   const st = game.stow;
   const hf = game.hangingFish;
@@ -10878,6 +11263,7 @@ function render() {
   drawHangingFish();
   drawStowOverlay();
   drawCarriedBucket();
+  drawCarriedShoppingBag();
   if (game.scene === "fishing") drawBaitActionOverlay();
   if (game.scene === "shop") {
     drawShopCarriedItem();
