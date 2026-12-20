@@ -990,7 +990,7 @@ function drawVillageFence(x1, x2, y) {
 }
 
 // Указатель уменьшен и перенесён на задний план — на лужайку за дорогой
-const VILLAGE_SIGN_XFORM = { x: 948, y: 580, scale: 0.55, poleX: 910, baseY: 616 };
+const VILLAGE_SIGN_XFORM = { x: 930, y: 580, scale: 0.68, poleX: 910, baseY: 616 };
 const SHOP_SIGN_RAW = { x: 798, y: 372, w: 204, h: 66, tip: 32 };
 const LAKE_SIGN_RAW = { x: 798, y: 448, w: 204, h: 66, tip: 32 };
 
@@ -1040,14 +1040,20 @@ function drawVillageSignBoard(raw, label, dir, hover) {
     ctx.arc(nx, y + h / 2, 3, 0, Math.PI * 2);
     ctx.fill();
   }
-  // надпись (можно в две строки через \n)
+  // надпись (можно в две строки через \n), всегда вписываем в прямоугольную часть доски
   const lines = label.split("\n");
-  const fontSize = lines.length > 1 ? 24 : 34;
-  const lineH = lines.length > 1 ? 25 : 0;
-  const firstY = y + h / 2 - ((lines.length - 1) * lineH) / 2;
+  let fontSize = lines.length > 1 ? 24 : 32;
+  const maxTextW = w - 28;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.font = `bold ${fontSize}px Segoe UI, Arial`;
+  const setFont = (size) => { ctx.font = `bold ${size}px Segoe UI, Arial`; };
+  setFont(fontSize);
+  while (fontSize > 12 && lines.some((ln) => ctx.measureText(ln).width > maxTextW)) {
+    fontSize -= 1;
+    setFont(fontSize);
+  }
+  const lineH = lines.length > 1 ? fontSize + 2 : 0;
+  const firstY = y + h / 2 - ((lines.length - 1) * lineH) / 2;
   lines.forEach((ln, i) => {
     const ty = firstY + i * lineH;
     if (hover) {
@@ -2632,9 +2638,9 @@ const RIG = {
   bootX: 13,
   bootY: 153
 };
-// Удочка за спиной: угол относительно локальных осей рига и точка крепления на поясе
-const ROD_BACK_DEG = -76;
-const ROD_BACK_ANCHOR = { x: 18, y: 100 };
+// Удочка за спиной: идёт вдоль спины от пояса вверх за плечо, прилегая к силуэту
+const ROD_BACK_DEG = -48;
+const ROD_BACK_ANCHOR = { x: 16, y: 96 };
 
 function mIdent() { return [1, 0, 0, 1, 0, 0]; }
 function mTrans(x, y) { return [1, 0, 0, 1, x, y]; }
