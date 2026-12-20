@@ -1205,37 +1205,36 @@ function drawVillageScene() {
     ctx.fill();
   }
 
-  // деревья за домами
-  drawSpruce(ctx, 24, 578, 118);
-  drawOak(ctx, 228, 578, 94, 0.35, false);
-  drawBirch(ctx, 412, 578, 88, 0.55);
-  drawSpruce(ctx, 632, 578, 104);
-  drawOak(ctx, 946, 578, 88, 0.62, false);
-  drawSpruce(ctx, 1196, 578, 112);
-  drawBirch(ctx, 1262, 578, 84, 0.72);
+  // деревья только по краям и в промежутках между домами — не за крышами
+  drawSpruce(ctx, 14, 580, 150);
+  drawOak(ctx, 234, 579, 106, 0.35, false);
+  drawBirch(ctx, 434, 579, 94, 0.55);
+  drawBirch(ctx, 1034, 579, 92, 0.72);
 
-  // дома вдоль главной улицы
-  const houses = [
-    { x: 50, y: 574, w: 152, h: 82, wall: "#d2b18a", roof: "#8a4b36" },
-    { x: 255, y: 574, w: 124, h: 68, wall: "#c7a078", roof: "#6b4d3a" },
-    { x: 447, y: 576, w: 168, h: 90, wall: "#d9bd94", roof: "#7c3e30" },
-    { x: 760, y: 574, w: 150, h: 82, wall: "#cdb089", roof: "#8a4b36" },
-    { x: 1000, y: 576, w: 178, h: 92, wall: "#d2b18a", roof: "#7c3e30" }
-  ];
-  for (const hs of houses) drawHouse(ctx, hs);
-  // церковь в глубине улицы
+  // большая церковь на заднем плане, за домами
   ctx.save();
-  ctx.translate(672, 574);
-  ctx.scale(1.75, 1.75);
-  drawChurch(ctx, 0, 0);
+  ctx.translate(704, 566);
+  ctx.scale(2.8, 2.8);
+  drawChurch(ctx, 0, 0, false);
   ctx.restore();
 
+  // разные бревенчатые избы вдоль главной улицы
+  const houses = [
+    { x: 30, y: 577, w: 126, h: 82, variant: 0, wall: "#b88652", roof: "#7a4b33", roofPitch: 0.58, seed: 0.12 },
+    { x: 262, y: 575, w: 108, h: 70, variant: 1, wall: "#a57a52", roof: "#62694f", roofPitch: 0.63, seed: 0.34 },
+    { x: 462, y: 578, w: 126, h: 90, variant: 2, wall: "#c49a63", roof: "#8a5138", roofPitch: 0.56, seed: 0.56 },
+    { x: 800, y: 576, w: 112, h: 76, variant: 3, wall: "#9c7550", roof: "#6f5a45", roofPitch: 0.64, seed: 0.78 },
+    { x: 1060, y: 577, w: 138, h: 88, variant: 4, wall: "#b88a5c", roof: "#7b4e36", roofPitch: 0.55, seed: 0.91 }
+  ];
+  for (const hs of houses) drawHouse(ctx, hs);
+
   // заборчики вдоль дворов
-  drawVillageFence(34, 192, 584);
-  drawVillageFence(246, 372, 584);
-  drawVillageFence(452, 606, 585);
-  drawVillageFence(764, 902, 584);
-  drawVillageFence(1006, 1172, 585);
+  drawVillageFence(22, 202, 585);
+  drawVillageFence(254, 412, 584);
+  drawVillageFence(454, 638, 585);
+  drawVillageFence(644, 790, 584);
+  drawVillageFence(792, 962, 585);
+  drawVillageFence(1052, 1254, 585);
 
   // главная улица (дорога)
   const roadTopL = 590, roadTopR = 584;
@@ -5007,124 +5006,567 @@ function drawBirch(g, x, baseY, h, seed) {
 }
 
 // Дом в псевдо-3D: фасад, боковая стена, двускатная крыша, труба, окна
+// Цвет дерева: +1 — светлее, -1 — темнее
+function houseColor(hex, amt) {
+  let s = (hex || "#b8865a").replace("#", "");
+  if (s.length === 3) s = s[0] + s[0] + s[1] + s[1] + s[2] + s[2];
+  let r = parseInt(s.slice(0, 2), 16);
+  let gg = parseInt(s.slice(2, 4), 16);
+  let b = parseInt(s.slice(4, 6), 16);
+  if (amt >= 0) {
+    r += (255 - r) * amt; gg += (255 - gg) * amt; b += (255 - b) * amt;
+  } else {
+    const k = 1 + amt;
+    r *= k; gg *= k; b *= k;
+  }
+  return `rgb(${Math.max(0, Math.min(255, Math.round(r)))},${Math.max(0, Math.min(255, Math.round(gg)))},${Math.max(0, Math.min(255, Math.round(b)))})`;
+}
+
+// Скруглённый прямоугольник для произвольного контекста (не только ctx)
+function houseRoundRect(g, x, y, w, h, r) {
+  r = Math.max(0, Math.min(r, Math.abs(w) / 2, Math.abs(h) / 2));
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.lineTo(x + w - r, y);
+  g.quadraticCurveTo(x + w, y, x + w, y + r);
+  g.lineTo(x + w, y + h - r);
+  g.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  g.lineTo(x + r, y + h);
+  g.quadraticCurveTo(x, y + h, x, y + h - r);
+  g.lineTo(x, y + r);
+  g.quadraticCurveTo(x, y, x + r, y);
+  g.closePath();
+}
+
+// Окно бревенчатой избы в резной деревянной наличнике
+function drawLogWindow(g, wx, wy, ww, wh, style, big) {
+  const fp = big ? Math.max(2, ww * 0.16) : 1;
+  // ставни
+  if (big && (style === 2 || style === 4)) {
+    const sw = ww * 0.34;
+    for (const side of [-1, 1]) {
+      const sx = side < 0 ? wx - fp - sw : wx + ww + fp;
+      const grad = g.createLinearGradient(sx, 0, sx + sw, 0);
+      grad.addColorStop(0, "#5d6d50");
+      grad.addColorStop(1, "#48573e");
+      g.fillStyle = grad;
+      g.fillRect(sx, wy - fp, sw, wh + 2 * fp);
+      g.strokeStyle = "#2c3524";
+      g.lineWidth = 1;
+      g.strokeRect(sx + 0.5, wy - fp + 0.5, sw - 1, wh + 2 * fp - 1);
+      g.strokeStyle = "rgba(30,38,24,0.45)";
+      g.beginPath();
+      for (let k = 1; k < 4; k++) {
+        g.moveTo(sx + 1, wy - fp + (wh + 2 * fp) * k / 4);
+        g.lineTo(sx + sw - 1, wy - fp + (wh + 2 * fp) * k / 4);
+      }
+      g.stroke();
+    }
+  }
+  // резная наличниковая рамка
+  g.fillStyle = "#e2c696";
+  g.strokeStyle = "#3d2918";
+  g.lineWidth = big ? 1.2 : 0.8;
+  houseRoundRect(g, wx - fp, wy - fp, ww + 2 * fp, wh + 2 * fp, big ? 2 : 1);
+  g.fill();
+  g.stroke();
+  if (big) {
+    const ped = Math.max(3, ww * 0.34);
+    g.beginPath();
+    g.moveTo(wx - fp - 1.5, wy - fp + 1);
+    g.lineTo(wx + ww / 2, wy - fp - ped);
+    g.lineTo(wx + ww + fp + 1.5, wy - fp + 1);
+    g.closePath();
+    g.fillStyle = "#ecd2a6";
+    g.fill();
+    g.stroke();
+    g.fillStyle = "#7a5130";
+    g.beginPath();
+    g.arc(wx + ww / 2, wy - fp - ped * 0.32, Math.max(1.1, ped * 0.16), 0, Math.PI * 2);
+    g.fill();
+  }
+  // стекло: холодное, с отражением неба
+  const wglass = g.createLinearGradient(wx, wy, wx + ww, wy + wh);
+  wglass.addColorStop(0, "#b9d4e2");
+  wglass.addColorStop(0.5, "#7d9fb3");
+  wglass.addColorStop(1, "#537188");
+  g.fillStyle = wglass;
+  g.fillRect(wx, wy, ww, wh);
+  g.fillStyle = "rgba(255,255,255,0.4)";
+  g.beginPath();
+  g.moveTo(wx + 0.5, wy + wh * 0.46);
+  g.lineTo(wx + ww * 0.46, wy + 0.6);
+  g.lineTo(wx + ww * 0.72, wy + 0.6);
+  g.lineTo(wx + 0.5, wy + wh * 0.78);
+  g.closePath();
+  g.fill();
+  g.strokeStyle = "#2d2118";
+  g.lineWidth = big ? 1.1 : 0.8;
+  g.strokeRect(wx + 0.5, wy + 0.5, ww - 1, wh - 1);
+  g.beginPath();
+  g.moveTo(wx + ww / 2, wy);
+  g.lineTo(wx + ww / 2, wy + wh);
+  g.moveTo(wx, wy + wh * 0.46);
+  g.lineTo(wx + ww, wy + wh * 0.46);
+  g.stroke();
+  if (big) {
+    // подоконная доска
+    g.fillStyle = "#d7b783";
+    g.strokeStyle = "#4a3320";
+    g.lineWidth = 1;
+    g.fillRect(wx - fp - 2, wy + wh + fp, ww + 2 * fp + 4, Math.max(2, wh * 0.12));
+    g.strokeRect(wx - fp - 2 + 0.5, wy + wh + fp + 0.5, ww + 2 * fp + 3, Math.max(2, wh * 0.12) - 1);
+    // ящик с цветами
+    if (style === 3) {
+      const bx = wx - 2, bw = ww + 4, by = wy + wh + fp + Math.max(3, wh * 0.2), bh = Math.max(3, wh * 0.2);
+      g.fillStyle = "#6d4529";
+      g.fillRect(bx, by, bw, bh);
+      g.strokeStyle = "#3d2918";
+      g.lineWidth = 0.8;
+      g.strokeRect(bx + 0.5, by + 0.5, bw - 1, bh - 1);
+      g.fillStyle = "#4f7a43";
+      g.fillRect(bx + 1, by - 1.2, bw - 2, 2);
+      const petals = ["#f0d76a", "#e88b8b", "#f4f0e2", "#e3a14d"];
+      for (let k = 0; k < 4; k++) {
+        g.fillStyle = petals[(k + style) % petals.length];
+        g.beginPath();
+        g.arc(bx + 2 + (bw - 4) * k / 3, by - 2, Math.max(1.1, bw * 0.055), 0, Math.PI * 2);
+        g.fill();
+      }
+    }
+  }
+}
+
 function drawHouse(g, hs) {
   const x = hs.x, baseY = hs.y, w = hs.w, h = hs.h;
-  const dx = Math.round(w * 0.36), dy = Math.round(w * 0.18);
+  const seed = hs.seed != null ? hs.seed : (((x * 0.0137 + w * 0.071) % 1) + 1) % 1;
+  const variant = hs.variant != null ? hs.variant : Math.floor(seed * 5) % 5;
+  const dx = Math.max(2, Math.round(w * 0.34));
+  const dy = Math.max(1, Math.round(w * 0.15));
   const wallTop = baseY - h;
+  const roofPitch = hs.roofPitch != null ? hs.roofPitch : 0.56 + (variant % 3) * 0.045;
   const apexX = x + w / 2;
-  const apexY = wallTop - h * 0.58;
-  // правая боковая стена (освещена солнцем)
-  g.fillStyle = hs.wall;
+  const apexY = wallTop - h * roofPitch;
+  const ex = Math.max(2, Math.round(w * 0.055));
+  const big = w >= 70;
+  const wallBase = hs.wall || "#b8865a";
+  const roofBase = hs.roof || "#79503a";
+  const logCount = Math.max(3, Math.round(h / (big ? 9 : 5)));
+  const logH = h / logCount;
+  const ext = big ? Math.max(3, w * 0.035) : Math.max(1.2, w * 0.055);
+  const fh = Math.max(2, h * 0.11);
+
+  // ---- боковая стена из брёвен ----
+  g.save();
   g.beginPath();
   g.moveTo(x + w, wallTop);
   g.lineTo(x + w + dx, wallTop - dy);
   g.lineTo(x + w + dx, baseY - dy);
   g.lineTo(x + w, baseY);
   g.closePath();
+  g.fillStyle = houseColor(wallBase, -0.18);
   g.fill();
-  g.fillStyle = "rgba(255, 238, 200, 0.22)";
-  g.fill();
-  // передняя стена
-  const wg = g.createLinearGradient(x, 0, x + w, 0);
-  wg.addColorStop(0, "rgba(35, 22, 12, 0.28)");
-  wg.addColorStop(1, "rgba(255, 240, 205, 0.06)");
-  g.fillStyle = hs.wall;
-  g.fillRect(x, wallTop, w, h);
-  g.fillStyle = wg;
-  g.fillRect(x, wallTop, w, h);
-  // фронтон
-  g.fillStyle = hs.wall;
-  g.beginPath();
-  g.moveTo(x, wallTop);
-  g.lineTo(apexX, apexY);
-  g.lineTo(x + w, wallTop);
-  g.closePath();
-  g.fill();
-  g.fillStyle = wg;
-  g.fill();
-  // скаты крыши
-  const ex = 4;
-  const bax = apexX + dx, bay = apexY - dy;
-  g.fillStyle = hs.roof;
-  g.beginPath();
-  g.moveTo(apexX, apexY);
-  g.lineTo(x + w + ex, wallTop + 1);
-  g.lineTo(x + w + ex + dx, wallTop + 1 - dy);
-  g.lineTo(bax, bay);
-  g.closePath();
-  g.fill();
-  g.fillStyle = "rgba(255, 236, 190, 0.20)";
-  g.fill();
-  g.fillStyle = hs.roof;
-  g.beginPath();
-  g.moveTo(apexX, apexY);
-  g.lineTo(x - ex, wallTop + 1);
-  g.lineTo(x - ex + dx, wallTop + 1 - dy);
-  g.lineTo(bax, bay);
-  g.closePath();
-  g.fill();
-  g.fillStyle = "rgba(15, 10, 8, 0.28)";
-  g.fill();
-  g.strokeStyle = "rgba(255, 235, 195, 0.35)";
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(apexX, apexY);
-  g.lineTo(bax, bay);
-  g.stroke();
-  g.strokeStyle = "rgba(30, 20, 12, 0.45)";
-  g.lineWidth = 1;
-  g.beginPath();
-  g.moveTo(x, wallTop);
-  g.lineTo(apexX, apexY);
-  g.lineTo(x + w, wallTop);
-  g.stroke();
-  // труба на правом скате
-  const frx = x + w + ex, fly = wallTop + 1;
-  const chx = apexX + (frx - apexX) * 0.52 + dx * 0.35;
-  const chy = apexY + (fly - apexY) * 0.5 - dy * 0.35;
-  g.fillStyle = "#6b5a4c";
-  g.fillRect(chx - 2, chy - 8, 5, 10);
-  g.fillStyle = "rgba(0,0,0,0.25)";
-  g.fillRect(chx + 1.5, chy - 8, 2, 10);
-  g.fillStyle = "#4a3d33";
-  g.fillRect(chx - 3, chy - 10, 7, 2.5);
-  // окна
-  const winCount = w >= 30 ? 2 : 1;
-  for (let i = 0; i < winCount; i++) {
-    const ww = Math.max(4, w * 0.16), wh = Math.max(5, h * 0.28);
-    const wx = x + w * (winCount === 1 ? 0.55 : (0.28 + i * 0.4)) - ww / 2;
-    const wy = wallTop + h * 0.26;
-    // днём окна не светятся: холодное стекло с отражением неба
-    const wglass = g.createLinearGradient(wx, wy, wx + ww, wy + wh);
-    wglass.addColorStop(0, "#b6d0de");
-    wglass.addColorStop(0.5, "#7c9cb0");
-    wglass.addColorStop(1, "#54748a");
-    g.fillStyle = wglass;
-    g.fillRect(wx, wy, ww, wh);
-    g.fillStyle = "rgba(255,255,255,0.42)";
+  g.save();
+  g.clip();
+  for (let i = 0; i < logCount; i++) {
+    const ly = wallTop + i * logH;
     g.beginPath();
-    g.moveTo(wx + 0.5, wy + wh * 0.46);
-    g.lineTo(wx + ww * 0.46, wy + 0.6);
-    g.lineTo(wx + ww * 0.72, wy + 0.6);
-    g.lineTo(wx + 0.5, wy + wh * 0.78);
+    g.moveTo(x + w, ly + logH * 0.05);
+    g.lineTo(x + w + dx, ly + logH * 0.05 - dy);
+    g.lineTo(x + w + dx, ly + logH * 0.95 - dy);
+    g.lineTo(x + w, ly + logH * 0.95);
     g.closePath();
+    g.fillStyle = i % 2 ? "rgba(255,230,190,0.07)" : "rgba(25,16,10,0.10)";
     g.fill();
-    g.strokeStyle = "#2d2118";
-    g.lineWidth = 1;
-    g.strokeRect(Math.round(wx) + 0.5, Math.round(wy) + 0.5, Math.round(ww), Math.round(wh));
+    g.strokeStyle = "rgba(40,24,12,0.42)";
+    g.lineWidth = big ? 1.1 : 0.8;
     g.beginPath();
-    g.moveTo(wx + ww / 2, wy);
-    g.lineTo(wx + ww / 2, wy + wh);
+    g.moveTo(x + w, ly + logH);
+    g.lineTo(x + w + dx, ly + logH - dy * Math.min(1, (ly + logH - wallTop) / h));
     g.stroke();
   }
-  // дверь
-  g.fillStyle = "#3b2a1c";
-  g.fillRect(x + w * 0.44, baseY - h * 0.42, 5, h * 0.42);
-  return { x: chx + 0.5, y: chy - 10 };
+  g.restore();
+  // каменный цоколь сбоку
+  g.beginPath();
+  g.moveTo(x + w, baseY - fh);
+  g.lineTo(x + w + dx, baseY - fh - dy);
+  g.lineTo(x + w + dx, baseY - dy);
+  g.lineTo(x + w, baseY);
+  g.closePath();
+  g.fillStyle = "#777166";
+  g.fill();
+  g.strokeStyle = "rgba(35,28,20,0.45)";
+  g.lineWidth = 0.8;
+  g.stroke();
+  g.restore();
+
+  // ---- передняя стена: брёвна ----
+  for (let i = 0; i < logCount; i++) {
+    const ly = wallTop + i * logH;
+    const lx = x - ext, lw = w + ext * 2;
+    const y = ly + logH * 0.03, lh = logH * 0.94;
+    houseRoundRect(g, lx, y, lw, lh, lh * 0.46);
+    g.fillStyle = i % 2 ? houseColor(wallBase, 0.025) : houseColor(wallBase, -0.025);
+    g.fill();
+    const lg = g.createLinearGradient(0, y, 0, y + lh);
+    lg.addColorStop(0, "rgba(255,235,200,0.30)");
+    lg.addColorStop(0.3, "rgba(255,235,200,0.06)");
+    lg.addColorStop(0.75, "rgba(60,35,18,0.08)");
+    lg.addColorStop(1, "rgba(32,18,9,0.34)");
+    g.fillStyle = lg;
+    g.fill();
+    g.strokeStyle = "rgba(40,24,12,0.5)";
+    g.lineWidth = big ? 1 : 0.7;
+    g.beginPath();
+    g.moveTo(lx + lh * 0.3, y + lh + 0.3);
+    g.lineTo(lx + lw - lh * 0.3, y + lh + 0.3);
+    g.stroke();
+    if (big) {
+      // волокна дерева
+      g.strokeStyle = "rgba(65,40,20,0.23)";
+      g.lineWidth = 0.8;
+      g.beginPath();
+      const gy1 = y + lh * 0.45, gy2 = y + lh * 0.65;
+      const gx1 = lx + lw * (0.12 + 0.08 * ((i + variant) % 3));
+      const gx2 = lx + lw * (0.42 + 0.06 * ((i + variant) % 2));
+      g.moveTo(gx1, gy1); g.lineTo(gx2, gy1);
+      g.moveTo(gx1 + lw * 0.2, gy2); g.lineTo(gx2 + lw * 0.14, gy2);
+      g.stroke();
+      // круглые торцы брёвен на углах
+      for (const cx of [lx + lh * 0.36, lx + lw - lh * 0.36]) {
+        g.fillStyle = houseColor(wallBase, 0.16);
+        g.beginPath();
+        g.arc(cx, y + lh * 0.5, lh * 0.34, 0, Math.PI * 2);
+        g.fill();
+        g.strokeStyle = "rgba(45,28,14,0.65)";
+        g.lineWidth = 0.9;
+        g.stroke();
+        g.strokeStyle = "rgba(80,50,25,0.5)";
+        g.lineWidth = 0.7;
+        g.beginPath();
+        g.arc(cx, y + lh * 0.5, lh * 0.18, 0, Math.PI * 2);
+        g.stroke();
+      }
+    }
+  }
+  // лёгкое затемнение передней стены слева и тёплый свет справа
+  const wg = g.createLinearGradient(x, 0, x + w, 0);
+  wg.addColorStop(0, "rgba(35,22,12,0.20)");
+  wg.addColorStop(0.55, "rgba(255,235,200,0.03)");
+  wg.addColorStop(1, "rgba(255,236,190,0.14)");
+  g.fillStyle = wg;
+  g.fillRect(x - ext, wallTop, w + ext * 2, h);
+
+  // ---- каменный цоколь спереди ----
+  g.fillStyle = "#7d776b";
+  g.fillRect(x - ext, baseY - fh, w + ext * 2, fh);
+  g.fillStyle = "rgba(255,245,225,0.18)";
+  g.fillRect(x - ext, baseY - fh, w + ext * 2, Math.max(1, fh * 0.22));
+  g.strokeStyle = "rgba(40,32,24,0.55)";
+  g.lineWidth = big ? 1 : 0.7;
+  const stoneStep = big ? Math.max(7, w * 0.085) : Math.max(3, w * 0.16);
+  for (let sx = x - ext + stoneStep; sx < x + w + ext; sx += stoneStep) {
+    g.beginPath();
+    g.moveTo(sx, baseY - fh + 0.5);
+    g.lineTo(sx, baseY - 0.3);
+    g.stroke();
+  }
+  if (big) {
+    g.beginPath();
+    g.moveTo(x - ext, baseY - fh * 0.5);
+    g.lineTo(x + w + ext, baseY - fh * 0.5);
+    g.stroke();
+  }
+
+  // ---- деревянный фронтон ----
+  g.beginPath();
+  g.moveTo(x, wallTop);
+  g.lineTo(apexX, apexY);
+  g.lineTo(x + w, wallTop);
+  g.closePath();
+  g.fillStyle = houseColor(wallBase, 0.06);
+  g.fill();
+  g.save();
+  g.clip();
+  if (big) {
+    g.strokeStyle = "rgba(70,42,20,0.28)";
+    g.lineWidth = 1;
+    g.beginPath();
+    const gableH = wallTop - apexY;
+    for (let px = x + w * 0.12; px < x + w * 0.9; px += Math.max(5, w * 0.055)) {
+      g.moveTo(px, wallTop);
+      g.lineTo(px + (apexX - px) * 0.08, apexY + 2);
+      g.stroke();
+    }
+  } else {
+    g.strokeStyle = "rgba(70,42,20,0.3)";
+    g.lineWidth = 0.7;
+    g.beginPath();
+    g.moveTo(apexX, apexY + 1);
+    g.lineTo(apexX, wallTop);
+    g.stroke();
+  }
+  g.restore();
+  g.strokeStyle = "rgba(45,28,14,0.55)";
+  g.lineWidth = big ? 1.4 : 0.8;
+  g.beginPath();
+  g.moveTo(x, wallTop);
+  g.lineTo(apexX, apexY);
+  g.lineTo(x + w, wallTop);
+  g.stroke();
+  // чердачное окошко / резной ромб на фронтоне
+  if (big) {
+    const gableH = wallTop - apexY;
+    if (variant === 0 || variant === 3) {
+      const aw = Math.max(8, w * 0.085), ah = Math.max(10, gableH * 0.34);
+      const awx = apexX - aw / 2, awy = wallTop - gableH * 0.48 - ah / 2;
+      g.fillStyle = "#e2c696";
+      g.strokeStyle = "#3d2918";
+      g.lineWidth = 1;
+      houseRoundRect(g, awx - 1.5, awy - 1.5, aw + 3, ah + 3, 2);
+      g.fill();
+      g.stroke();
+      const ag = g.createLinearGradient(awx, awy, awx + aw, awy + ah);
+      ag.addColorStop(0, "#b9d4e2");
+      ag.addColorStop(1, "#537188");
+      g.fillStyle = ag;
+      g.fillRect(awx, awy, aw, ah);
+      g.strokeStyle = "#2d2118";
+      g.lineWidth = 0.9;
+      g.strokeRect(awx + 0.5, awy + 0.5, aw - 1, ah - 1);
+      g.beginPath();
+      g.moveTo(awx + aw / 2, awy); g.lineTo(awx + aw / 2, awy + ah);
+      g.stroke();
+    } else {
+      const cy = wallTop - gableH * 0.48, r0 = Math.max(4, gableH * 0.16);
+      g.fillStyle = "#d8b782";
+      g.strokeStyle = "#5a3a20";
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.moveTo(apexX, cy - r0);
+      g.lineTo(apexX + r0 * 0.7, cy);
+      g.lineTo(apexX, cy + r0);
+      g.lineTo(apexX - r0 * 0.7, cy);
+      g.closePath();
+      g.fill();
+      g.stroke();
+      g.beginPath();
+      g.arc(apexX, cy, r0 * 0.3, 0, Math.PI * 2);
+      g.stroke();
+    }
+  }
+
+  // ---- деревянная крыша из тёса/дранки ----
+  const bax = apexX + dx, bay = apexY - dy;
+  function roofSlope(A, B, C, D, tone) {
+    g.save();
+    g.beginPath();
+    g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.lineTo(C.x, C.y); g.lineTo(D.x, D.y);
+    g.closePath();
+    g.fillStyle = roofBase;
+    g.fill();
+    g.clip();
+    if (tone > 0) {
+      g.fillStyle = `rgba(255,235,195,${0.16 * tone})`;
+      g.fillRect(Math.min(A.x, B.x, C.x, D.x) - 2, Math.min(A.y, B.y, C.y, D.y) - 2,
+        Math.abs(C.x - A.x) + Math.abs(B.x - A.x) + 20, Math.abs(B.y - A.y) + 24);
+    } else {
+      g.fillStyle = "rgba(20,12,8,0.18)";
+      g.fillRect(Math.min(A.x, B.x, C.x, D.x) - 2, Math.min(A.y, B.y, C.y, D.y) - 2,
+        Math.abs(C.x - A.x) + Math.abs(B.x - A.x) + 20, Math.abs(B.y - A.y) + 24);
+    }
+    const nCourses = big ? Math.max(5, Math.round(h / 5.5)) : Math.max(3, Math.round(h / 4));
+    const lerpPt = (P, Q, t) => ({ x: P.x + (Q.x - P.x) * t, y: P.y + (Q.y - P.y) * t });
+    const slopeDir = { x: B.x - A.x, y: B.y - A.y };
+    for (let i = 0; i < nCourses; i++) {
+      const t0 = i / nCourses, t1 = (i + 1) / nCourses;
+      const p00 = lerpPt(A, B, t0), p01 = lerpPt(D, C, t0);
+      const p10 = lerpPt(A, B, t1), p11 = lerpPt(D, C, t1);
+      if (i % 2 === 0) {
+        g.fillStyle = "rgba(255,230,190,0.08)";
+      } else {
+        g.fillStyle = "rgba(25,15,8,0.16)";
+      }
+      g.beginPath();
+      g.moveTo(p00.x, p00.y); g.lineTo(p01.x, p01.y); g.lineTo(p11.x, p11.y); g.lineTo(p10.x, p10.y);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = "rgba(28,16,8,0.5)";
+      g.lineWidth = big ? 1 : 0.65;
+      g.beginPath();
+      g.moveTo(p10.x, p10.y); g.lineTo(p11.x, p11.y);
+      g.stroke();
+      if (big && i < nCourses - 1) {
+        // поперечные стыки дранки
+        const len = Math.hypot(p11.x - p10.x, p11.y - p10.y);
+        const cuts = Math.max(3, Math.round(len / Math.max(7, w * 0.07)));
+        const segLen = (Math.hypot(slopeDir.x, slopeDir.y) / nCourses) * 0.42;
+        const dirLen = Math.hypot(slopeDir.x, slopeDir.y) || 1;
+        const ux = slopeDir.x / dirLen, uy = slopeDir.y / dirLen;
+        g.strokeStyle = "rgba(28,16,8,0.32)";
+        g.lineWidth = 0.8;
+        g.beginPath();
+        for (let k = 1; k < cuts; k++) {
+          const u = k / cuts;
+          const qx = p10.x + (p11.x - p10.x) * u;
+          const qy = p10.y + (p11.y - p10.y) * u;
+          g.moveTo(qx, qy);
+          g.lineTo(qx + ux * segLen, qy + uy * segLen);
+        }
+        g.stroke();
+      }
+    }
+    g.restore();
+    // обводка и доска карниза
+    g.strokeStyle = houseColor(roofBase, -0.48);
+    g.lineWidth = big ? 2.2 : 1;
+    g.beginPath();
+    g.moveTo(A.x, A.y); g.lineTo(B.x, B.y);
+    g.stroke();
+    g.strokeStyle = "rgba(255,235,195,0.28)";
+    g.lineWidth = big ? 0.9 : 0.6;
+    g.beginPath();
+    g.moveTo(A.x, A.y + 1.4); g.lineTo(B.x, B.y - 1);
+    g.stroke();
+  }
+  roofSlope(
+    { x: apexX, y: apexY },
+    { x: x - ex, y: wallTop + 1 },
+    { x: x - ex + dx, y: wallTop + 1 - dy },
+    { x: bax, y: bay }, -1
+  );
+  roofSlope(
+    { x: apexX, y: apexY },
+    { x: x + w + ex, y: wallTop + 1 },
+    { x: x + w + ex + dx, y: wallTop + 1 - dy },
+    { x: bax, y: bay }, 1
+  );
+  // конёк крыши
+  g.strokeStyle = houseColor(roofBase, -0.52);
+  g.lineWidth = big ? 3 : 1.5;
+  g.beginPath();
+  g.moveTo(apexX, apexY);
+  g.lineTo(bax, bay);
+  g.stroke();
+  g.strokeStyle = "rgba(255,236,190,0.38)";
+  g.lineWidth = big ? 1 : 0.6;
+  g.beginPath();
+  g.moveTo(apexX, apexY - 0.8);
+  g.lineTo(bax, bay - 0.8);
+  g.stroke();
+
+  // ---- труба ----
+  const chimSide = variant % 2 === 0 ? 1 : -1;
+  let chx, chy;
+  if (chimSide > 0) {
+    const fx = x + w + ex + dx, fy = wallTop + 1 - dy;
+    chx = apexX + (fx - apexX) * 0.56;
+    chy = apexY + (fy - apexY) * 0.48;
+  } else {
+    const fx = x - ex + dx, fy = wallTop + 1 - dy;
+    chx = apexX + (fx - apexX) * 0.56;
+    chy = apexY + (fy - apexY) * 0.48;
+  }
+  const cw = Math.max(big ? 6 : 2.2, w * 0.048);
+  const chTop = chy - Math.max(big ? 14 : 5, h * 0.24);
+  const capH = Math.max(big ? 3 : 1.5, cw * 0.45);
+  g.fillStyle = houseColor("#7d6c5c", 0.02);
+  g.fillRect(chx - cw / 2, chTop, cw, chy - chTop + h * 0.08);
+  g.fillStyle = "rgba(0,0,0,0.22)";
+  g.fillRect(chx + cw * 0.12, chTop, cw * 0.36, chy - chTop + h * 0.08);
+  if (big) {
+    g.strokeStyle = "rgba(48,36,26,0.42)";
+    g.lineWidth = 0.8;
+    g.beginPath();
+    for (let by = chTop + 4; by < chy; by += 4) {
+      g.moveTo(chx - cw / 2, by);
+      g.lineTo(chx + cw / 2, by);
+    }
+    g.stroke();
+  }
+  g.fillStyle = houseColor("#5c4c40", 0.02);
+  g.fillRect(chx - cw * 0.72, chTop - capH, cw * 1.44, capH);
+  g.fillStyle = "rgba(255,240,210,0.25)";
+  g.fillRect(chx - cw * 0.72, chTop - capH, cw * 1.44, Math.max(0.7, capH * 0.3));
+
+  // ---- дверь и окна ----
+  const doorFracs = [0.5, 0.24, 0.78, 0.5, 0.76];
+  const winFracsAll = [
+    [0.24, 0.76], [0.55, 0.82], [0.20, 0.46], [0.23, 0.77], [0.23, 0.5]
+  ];
+  const doorFrac = doorFracs[variant % 5];
+  const winFracs = winFracsAll[variant % 5];
+  const dw = big ? Math.max(11, w * 0.115) : Math.max(4, w * 0.15);
+  const dh = big ? Math.max(18, Math.min(h * 0.44, 32)) : Math.max(7, h * 0.4);
+  const doorX = x + w * doorFrac - dw / 2;
+  const doorBottom = baseY - fh * 0.15;
+  const doorTop = doorBottom - dh;
+  // навес над крыльцом у некоторых изб
+  if (big && (variant === 1 || variant === 4)) {
+    const px = doorX - 5, pw = dw + 10, py = doorTop - 8;
+    // столбики крыльца
+    g.fillStyle = houseColor(wallBase, -0.28);
+    g.fillRect(px + 1.5, py + 4, Math.max(2, w * 0.018), doorBottom - py - 4 + fh * 0.15);
+    g.fillRect(px + pw - 3.5, py + 4, Math.max(2, w * 0.018), doorBottom - py - 4 + fh * 0.15);
+    // односкатный навес
+    g.beginPath();
+    g.moveTo(px - 2, py + 4); g.lineTo(px + pw + 2, py + 4);
+    g.lineTo(px + pw - 1, py - 4); g.lineTo(px + 3, py - 4);
+    g.closePath();
+    g.fillStyle = houseColor(roofBase, 0.04);
+    g.fill();
+    g.strokeStyle = houseColor(roofBase, -0.45);
+    g.lineWidth = 1.2;
+    g.stroke();
+    g.strokeStyle = "rgba(255,230,190,0.25)";
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.moveTo(px + 2, py - 1.5); g.lineTo(px + pw - 2, py - 1.5);
+    g.stroke();
+  }
+  // дверная коробка
+  g.fillStyle = "#d8b884";
+  g.strokeStyle = "#3d2918";
+  g.lineWidth = big ? 1.2 : 0.8;
+  g.fillRect(doorX - 1.5, doorTop - 1.5, dw + 3, dh + 3);
+  g.strokeRect(doorX - 1.5 + 0.5, doorTop - 1.5 + 0.5, dw + 2, dh + 2);
+  // дверное полотно из досок
+  const dg = g.createLinearGradient(doorX, 0, doorX + dw, 0);
+  dg.addColorStop(0, "#6e4527");
+  dg.addColorStop(0.55, "#80532f");
+  dg.addColorStop(1, "#5c3820");
+  g.fillStyle = dg;
+  g.fillRect(doorX, doorTop, dw, dh);
+  g.strokeStyle = "rgba(35,20,10,0.45)";
+  g.lineWidth = big ? 0.8 : 0.6;
+  g.beginPath();
+  for (let k = 1; k < 3; k++) {
+    const px = doorX + dw * k / 3;
+    g.moveTo(px, doorTop + 1);
+    g.lineTo(px, doorBottom - 1);
+  }
+  g.stroke();
+  // ручка
+  g.fillStyle = "#e0b24a";
+  g.beginPath();
+  g.arc(doorX + dw * 0.78, doorTop + dh * 0.55, big ? 1.6 : 0.7, 0, Math.PI * 2);
+  g.fill();
+  // порожек
+  g.fillStyle = "#8e7d66";
+  g.fillRect(doorX - 2.5, baseY - 1.5, dw + 5, Math.max(big ? 3 : 1.5, h * 0.035));
+  // окна
+  const ww = big ? Math.min(22, Math.max(10, w * 0.135)) : Math.max(3, w * 0.16);
+  const wh = big ? Math.min(24, Math.max(12, h * 0.26)) : Math.max(4, h * 0.25);
+  const winY = baseY - fh - wh - h * 0.16;
+  for (const wf of winFracs) {
+    const wx = x + w * wf - ww / 2;
+    drawLogWindow(g, wx, winY, ww, wh, variant % 5, big);
+  }
+  return { x: chx + 0.5, y: chTop - capH };
 }
 
 // Церковь: основной объём, золотой купол, шатровая колокольня
-function drawChurch(g, cx, baseY) {
+function drawChurch(g, cx, baseY, recordBand) {
   g.save();
   g.translate(cx, baseY);
   const hw = 24, bh = 24, dx = 11, dy = 5;
@@ -5307,7 +5749,9 @@ function drawChurch(g, cx, baseY) {
   g.lineTo(tx + tw / 2 + 2.6, -th - 32.5);
   g.stroke();
   g.restore();
-  villageReflectionBands.push({ x: cx - hw - 4, w: hw * 2 + dx + 16 });
+  if (recordBand !== false) {
+    villageReflectionBands.push({ x: cx - hw - 4, w: hw * 2 + dx + 16 });
+  }
 }
 
 // Статичный дальний план (кэшируется в offscreen-canvas)
@@ -5555,18 +5999,12 @@ function drawSceneryStatic(g) {
     g.stroke();
   }
 
-  // деревья за деревней
+  // деревья только по краям деревни и в свободных промежутках, не за домами
   const backTrees = [
-    { x: 548, base: 554, h: 46, k: "oak", s: 0.3 },
-    { x: 578, base: 550, h: 54, k: "spruce" },
-    { x: 614, base: 552, h: 38, k: "birch", s: 0.6 },
-    { x: 652, base: 549, h: 50, k: "spruce" },
-    { x: 700, base: 551, h: 40, k: "oak", s: 0.7 },
-    { x: 782, base: 550, h: 48, k: "spruce" },
-    { x: 806, base: 552, h: 35, k: "birch", s: 0.2 },
-    { x: 920, base: 551, h: 42, k: "oak", s: 0.45 },
-    { x: 962, base: 549, h: 48, k: "spruce" },
-    { x: 1012, base: 552, h: 40, k: "birch", s: 0.75 }
+    { x: 550, h: 50, k: "spruce" },
+    { x: 574, h: 38, k: "birch", s: 0.4 },
+    { x: 800, h: 38, k: "birch", s: 0.7 },
+    { x: 1028, h: 46, k: "spruce" }
   ];
   for (const t of backTrees) {
     const base = shoreGroundY(t.x) + 1;
@@ -5575,16 +6013,26 @@ function drawSceneryStatic(g) {
     else drawBirch(g, t.x, base, t.h, t.s);
   }
 
-  // деревня: дома с трубами и окнами
+  // церковь на заднем плане, за домами
+  const bgChurchX = 858;
+  const bgChurchBase = shoreGroundY(bgChurchX) + 1;
+  g.save();
+  g.translate(bgChurchX, bgChurchBase);
+  g.scale(1.22, 1.22);
+  drawChurch(g, 0, 0, false);
+  g.restore();
+  villageReflectionBands.push({ x: bgChurchX - 46, w: 92 });
+
+  // деревня: разные бревенчатые дома с трубами и окнами
   const houses = [
-    { x: 594, y: 555, w: 31, h: 20, wall: "#c7a078", roof: "#8a4b36", lit: 2, smoke: true },
-    { x: 633, y: 557, w: 25, h: 17, wall: "#b78e69", roof: "#6b4d3a", lit: 0 },
-    { x: 664, y: 553, w: 34, h: 22, wall: "#d2b18a", roof: "#7c3e30", lit: 2, smoke: true },
-    { x: 708, y: 556, w: 27, h: 18, wall: "#bf9a72", roof: "#5c4132", lit: 1 },
-    { x: 741, y: 553, w: 36, h: 23, wall: "#c9a37a", roof: "#8a4b36", lit: 2, smoke: true },
-    { x: 906, y: 556, w: 27, h: 18, wall: "#b7906a", roof: "#6b4d3a", lit: 1 },
-    { x: 940, y: 554, w: 32, h: 21, wall: "#cdb089", roof: "#7c3e30", lit: 2, smoke: true },
-    { x: 980, y: 557, w: 25, h: 17, wall: "#b58b66", roof: "#5c4132", lit: 0 }
+    { x: 594, w: 30, h: 20, variant: 0, wall: "#b88652", roof: "#7a4b33", roofPitch: 0.60, seed: 0.11, smoke: true },
+    { x: 632, w: 24, h: 17, variant: 1, wall: "#a57a52", roof: "#62694f", roofPitch: 0.64, seed: 0.27 },
+    { x: 663, w: 32, h: 22, variant: 2, wall: "#c49a63", roof: "#8a5138", roofPitch: 0.57, seed: 0.43, smoke: true },
+    { x: 704, w: 25, h: 18, variant: 3, wall: "#9c7550", roof: "#6f5a45", roofPitch: 0.64, seed: 0.59 },
+    { x: 738, w: 36, h: 23, variant: 4, wall: "#b88a5c", roof: "#7b4e36", roofPitch: 0.55, seed: 0.74, smoke: true },
+    { x: 906, w: 27, h: 18, variant: 1, wall: "#a57a52", roof: "#62694f", roofPitch: 0.63, seed: 0.22 },
+    { x: 940, w: 32, h: 21, variant: 0, wall: "#b88652", roof: "#7a4b33", roofPitch: 0.59, seed: 0.37, smoke: true },
+    { x: 980, w: 26, h: 17, variant: 3, wall: "#9c7550", roof: "#6f5a45", roofPitch: 0.65, seed: 0.86 }
   ];
   for (const hs of houses) {
     hs.y = shoreGroundY(hs.x + hs.w / 2) + 1;
@@ -5594,7 +6042,6 @@ function drawSceneryStatic(g) {
     }
     villageReflectionBands.push({ x: hs.x - 2, w: hs.w + hs.w * 0.36 + 4 });
   }
-  drawChurch(g, 858, shoreGroundY(858) + 1);
 
   // передний лес слева: большая ель, дуб с дуплом, берёзы
   const gy = (x) => shoreGroundY(x) + 1;
