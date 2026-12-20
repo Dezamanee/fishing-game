@@ -828,30 +828,23 @@ function updateStow(dt) {
       st.t = 0;
     }
   } else if (st.phase === "putRod") {
-    // кладёт удочку на настил справа от себя
-    const dur = 0.7;
+    // глубоко наклоняется и плавно кладёт удочку на настил (без телепорта)
+    const dur = 1.6;
     const p = Math.min(1, st.t / dur);
     st.t += dt;
-    if (p >= 0.52) st.rodDown = true;
-    const bendIn = Math.min(1, p / 0.45);
-    const straighten = p > 0.55 ? Math.min(1, (p - 0.55) / 0.45) : 0;
-    const bend = bendIn * (1 - straighten);
-    const pose = {
-      offsetX: 0,
-      facingLeft: false,
-      hipDrop: 1.5 + 4.2 * bend,
-      lean0: 4 + 16 * bend,
-      bend1: 2 * bend,
-      bend2: 1.2 * bend,
-      headTilt: 2.5 * bend,
-      armR: 12 * bend,
-      elbowR: -18 * bend,
-      armL: 9 * bend,
-      elbowL: -14 * bend,
-      rod: 3 + 42 * bend,
-      phase: 0,
-      stepAmp: 0.08
+    st.rodDown = p >= 0.5;
+    const takeEndPose = {
+      offsetX: 0, hipDrop: 1.4, lean0: 3, bend1: 1.2, bend2: 0.8, headTilt: 1.5,
+      armR: -34, elbowR: -28, armL: -26, elbowL: -22, rod: -6
     };
+    let pose;
+    if (p < 0.5) {
+      pose = mixStowPose(takeEndPose, STOW_DEEP_POSE, easeInOutQuad(p / 0.5));
+    } else if (p < 0.6) {
+      pose = mixStowPose(STOW_DEEP_POSE, STOW_DEEP_POSE, 1);
+    } else {
+      pose = mixStowPose(STOW_DEEP_POSE, STOW_STAND_POSE, easeInOutQuad((p - 0.6) / 0.4));
+    }
     const built = buildRig(pose);
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
@@ -859,7 +852,7 @@ function updateStow(dt) {
     const hand = rigHandPoint(pose, built.matrices);
     const k = 1 - Math.exp(-dt * 14);
     st.fishX += (hand.x + 10 - st.fishX) * k;
-    st.fishY += (hand.y + 14 - st.fishY) * k;
+    st.fishY += (Math.min(hand.y + 14, 566) - st.fishY) * k;
     st.fishRot += (0.06 - st.fishRot) * k;
     if (p >= 1) {
       st.phase = "walk";
@@ -1009,30 +1002,19 @@ function updateStow(dt) {
       st.t = 0;
     }
   } else if (st.phase === "pickRod") {
-    // наклоняется и поднимает удочку с настила
-    const dur = 0.85;
+    // глубоко наклоняется, берёт удочку с настила и плавно выпрямляется
+    const dur = 1.6;
     const p = Math.min(1, st.t / dur);
     st.t += dt;
-    if (p >= 0.55) st.rodDown = false;
-    const bendIn = Math.min(1, p / 0.45);
-    const straighten = p > 0.55 ? Math.min(1, (p - 0.55) / 0.45) : 0;
-    const bend = bendIn * (1 - straighten);
-    const pose = {
-      offsetX: 0,
-      facingLeft: false,
-      hipDrop: 1.5 + 4.4 * bend,
-      lean0: 4 + 17 * bend,
-      bend1: 2 * bend,
-      bend2: 1.2 * bend,
-      headTilt: 2.5 * bend,
-      armR: 12 * bend,
-      elbowR: -18 * bend,
-      armL: 9 * bend,
-      elbowL: -14 * bend,
-      rod: 3 + 40 * bend,
-      phase: 0,
-      stepAmp: 0.08
-    };
+    st.rodDown = p < 0.5;
+    let pose;
+    if (p < 0.5) {
+      pose = mixStowPose(STOW_STAND_POSE, STOW_DEEP_POSE, easeInOutQuad(p / 0.5));
+    } else if (p < 0.6) {
+      pose = mixStowPose(STOW_DEEP_POSE, STOW_DEEP_POSE, 1);
+    } else {
+      pose = mixStowPose(STOW_DEEP_POSE, STOW_STAND_POSE, easeInOutQuad((p - 0.6) / 0.4));
+    }
     const built = buildRig(pose);
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
@@ -3553,7 +3535,25 @@ function drawRigFisherman() {
 }
 
 // Удочка, лежащая на настиле, пока рыбак убирает рыбу в ведро
-const LYING_ROD = { x: 392, y: 605, rot: -2.26 };
+const LYING_ROD = { x: 444, y: 602, rot: -2.35 };
+const DECK_ROD_DEG = LYING_ROD.rot * 180 / Math.PI;
+
+// Позы укладки/подъёма удочки: в глубоком наклоне кисть доходит точно до рукояти на настиле
+const STOW_DEEP_POSE = {
+  offsetX: 0, hipDrop: 25, lean0: 85, bend1: 15, bend2: 5, headTilt: 2.5,
+  armR: -85, elbowR: 0, armL: -75, elbowL: 0, rod: DECK_ROD_DEG
+};
+const STOW_STAND_POSE = {
+  offsetX: 0, hipDrop: 0, lean0: 0, bend1: 0, bend2: 0, headTilt: 0,
+  armR: 0, elbowR: 0, armL: 0, elbowL: 0, rod: 3
+};
+
+function mixStowPose(a, b, k) {
+  const keys = ["hipDrop", "lean0", "bend1", "bend2", "headTilt", "armR", "elbowR", "armL", "elbowL", "rod"];
+  const pose = { offsetX: 0, facingLeft: false, phase: 0, stepAmp: 0.08 };
+  for (const key of keys) pose[key] = a[key] + (b[key] - a[key]) * k;
+  return pose;
+}
 
 function drawLyingRod() {
   if (!game.stow || !game.stow.rodDown) return;
