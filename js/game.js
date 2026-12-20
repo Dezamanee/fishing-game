@@ -174,8 +174,16 @@ const game = {
   signHover: false,     // курсор на табличке «РЫБОЛОВ»
   lakeSignHover: false, // курсор на табличке «ОЗЕРО»
   shopDoorHover: false, // курсор на двери лавки
-  shop: null,           // сцена магазина: { phase, offsetX, items, counterItems, carried, ... }
-  hoverItem: -1,        // индекс товара под курсором в магазине
+  shop: null,           // сцена рыболовной лавки: { phase, offsetX, items, carried, ... }
+  storeHover: false,    // курсор на входе в обычный магазин в деревне
+  storeSellerHover: false, // курсор на продавце обычного магазина
+  storeShelfHover: false,  // курсор на полках обычного магазина
+  storeItemHover: -1,   // товар под курсором в окне обычного магазина
+  store: null,          // сцена обычного магазина: { phase, offsetX, sellerOpen, ... }
+  pantry: {},           // купленные продукты из обычного магазина: { id: количество }
+  hoverItem: -1,        // индекс товара на полке под курсором в магазине
+  shopkeeperHover: false, // курсор на продавце за прилавком
+  sellerHover: -1,      // товар под курсором в окне покупки у продавца
   hoverBait: false,     // курсор на кнопке прикормки (старая кнопка)
   pocket: [null, null], // мини-инвентарь в кармане: 2 ячейки для мелочей
   pocketOpen: false,
@@ -1137,6 +1145,74 @@ function drawVillageSign() {
   ctx.restore();
 }
 
+// Вход в обычный (не рыболовный) магазин — вывеска «ПРОДУКТЫ» и дверь на доме справа
+function drawVillageStorefront() {
+  const hov = game.storeHover && game.village && game.village.phase === "idle";
+  ctx.save();
+  // вывеска
+  const sx = 1074, sy = 496, sw = 108, sh = 26;
+  ctx.fillStyle = "rgba(20, 12, 6, 0.3)";
+  roundRect(sx + 3, sy + 4, sw, sh, 4);
+  ctx.fill();
+  ctx.fillStyle = hov ? "#3f6845" : "#2f5238";
+  roundRect(sx, sy, sw, sh, 4);
+  ctx.fill();
+  ctx.strokeStyle = hov ? "#ffe08a" : "#c9a36a";
+  ctx.lineWidth = hov ? 2.4 : 1.6;
+  roundRect(sx, sy, sw, sh, 4);
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 15px Segoe UI, Arial";
+  ctx.fillStyle = "#fff3cf";
+  ctx.fillText("ПРОДУКТЫ", sx + sw / 2, sy + sh / 2 + 1);
+  ctx.textBaseline = "alphabetic";
+  // полосатый навес
+  const ay = 525, ah = 16, ax = 1072, aw = 114;
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 ? "#f0e4c8" : "#4f7d51";
+    ctx.beginPath();
+    ctx.moveTo(ax + i * aw / 8, ay);
+    ctx.lineTo(ax + (i + 1) * aw / 8, ay);
+    ctx.lineTo(ax + (i + 1) * aw / 8 - 3, ay + ah);
+    ctx.lineTo(ax + i * aw / 8 - 3, ay + ah);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.fillStyle = "rgba(20, 12, 6, 0.28)";
+  ctx.fillRect(ax - 4, ay + ah, aw + 2, 3);
+  // витрина и дверь
+  ctx.fillStyle = "#6b4a2c";
+  roundRect(1078, 546, 24, 24, 2);
+  ctx.fill();
+  ctx.fillStyle = "#9ec5cf";
+  roundRect(1080, 548, 20, 17, 1);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.4)";
+  ctx.fillRect(1083, 550, 4, 12);
+  ctx.fillStyle = "#5a3a1e";
+  roundRect(1108, 543, 42, 34, 2);
+  ctx.fill();
+  ctx.fillStyle = hov ? "#f0d27d" : "#c9a561";
+  roundRect(1112, 547, 34, 26, 1);
+  ctx.fill();
+  ctx.fillStyle = "#6f4b28";
+  ctx.fillRect(1113, 561, 32, 2);
+  ctx.fillStyle = "#e6c06b";
+  ctx.beginPath();
+  ctx.arc(1138, 563, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+  if (hov) {
+    ctx.strokeStyle = "#ffe08a";
+    ctx.shadowColor = "rgba(255, 224, 138, 0.85)";
+    ctx.shadowBlur = 10;
+    ctx.lineWidth = 2.5;
+    roundRect(VILLAGE_STORE_RECT.x, VILLAGE_STORE_RECT.y, VILLAGE_STORE_RECT.w, VILLAGE_STORE_RECT.h, 8);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawVillageScene() {
   // небо
   const sky = ctx.createLinearGradient(0, 0, 0, 640);
@@ -1238,6 +1314,7 @@ function drawVillageScene() {
     { x: 1060, y: 577, w: 138, h: 88, variant: 4, wall: "#b88a5c", roof: "#7b4e36", roofPitch: 0.55, seed: 0.91 }
   ];
   for (const hs of houses) drawHouse(ctx, hs);
+  drawVillageStorefront();
 
   // заборчики вдоль дворов
   drawVillageFence(22, 202, 585);
@@ -1321,12 +1398,15 @@ function drawVillageHud() {
 
   let hint = "";
   if (game.village && game.village.phase === "idle") {
-    if (game.signHover) hint = "РЫБОЛОВНЫЙ МАГАЗИН — продать улов";
+    if (game.signHover) hint = "РЫБОЛОВНЫЙ МАГАЗИН — продать улов и купить снасти";
     else if (game.lakeSignHover) hint = "ОЗЕРО — вернуться на причал";
-    else hint = "Указатель: «РЫБОЛОВНЫЙ МАГАЗИН» — лавка · «ОЗЕРО» — причал";
+    else if (game.storeHover) hint = "ОБЫЧНЫЙ МАГАЗИН «ПРОДУКТЫ» — зайти";
+    else hint = "Указатель: «РЫБОЛОВНЫЙ МАГАЗИН» — лавка · «ОЗЕРО» — причал · дом справа — «ПРОДУКТЫ»";
   }
   else if (game.village && game.village.phase === "leave") hint = "Идёт в рыболовную лавку…";
   else if (game.village && game.village.phase === "toPier") hint = "Возвращается к озеру, на причал…";
+  else if (game.village && game.village.phase === "toStore") hint = "Идёт в обычный магазин «Продукты»…";
+  else if (game.village && game.village.phase === "fromStore") hint = "Выходит из магазина на улицу…";
   else if (game.village && game.village.phase === "after") hint = "Он ушёл в магазин";
   if (hint) {
     ctx.textAlign = "center";
@@ -2319,7 +2399,7 @@ function drawShopSalePanel(sp) {
   ctx.textAlign = "left";
   ctx.font = "16px Segoe UI, Arial";
   ctx.fillStyle = "#5c4026";
-  const status = sold ? "Рыба продана, ведро пустое" : (sp.phase === "sell" ? "Считает вес и размер…" : "Оценка по весу и размеру");
+  const status = sold ? "Рыба продана, ведро пустое" : (sp.phase === "sell" ? "Считает вес и размер…" : "Клик по рыболову — продать улов");
   ctx.fillText(status, x + 26, y + 316);
   ctx.textAlign = "right";
   ctx.font = "bold 22px Segoe UI, Arial";
@@ -2332,10 +2412,144 @@ function drawShopSalePanel(sp) {
   ctx.restore();
 }
 
+function drawShopkeeperPrompt() {
+  const sp = game.shop;
+  if (!sp || sp.sellerOpen || !game.shopkeeperHover) return;
+  if (!(sp.phase === "idle" || sp.phase === "counter" || sp.phase === "sold")) return;
+  const total = bucketSaleInfo().total;
+  const text = game.bucketFish.length > 0 ? `Продать улов — ${total} ₽` : "Товары продавца";
+  ctx.save();
+  ctx.font = "bold 16px Segoe UI, Arial";
+  const tw = ctx.measureText(text).width;
+  const bw = tw + 32, bh = 38;
+  const x = Math.min(W - bw - 22, SHOPKEEPER_RECT.x + SHOPKEEPER_RECT.w / 2 - bw / 2);
+  const y = 246;
+  ctx.fillStyle = "rgba(28, 18, 10, 0.94)";
+  roundRect(x, y, bw, bh, 9);
+  ctx.fill();
+  ctx.strokeStyle = "#ffd98a";
+  ctx.lineWidth = 2;
+  roundRect(x, y, bw, bh, 9);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + bw / 2 - 7, y + bh - 1);
+  ctx.lineTo(x + bw / 2, y + bh + 9);
+  ctx.lineTo(x + bw / 2 + 7, y + bh - 1);
+  ctx.closePath();
+  ctx.fillStyle = "rgba(28, 18, 10, 0.94)";
+  ctx.fill();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffe6ad";
+  ctx.fillText(text, x + bw / 2, y + bh / 2 + 1);
+  ctx.textBaseline = "alphabetic";
+  ctx.restore();
+}
+
+function drawShopSellerPanel(sp) {
+  const p = SELLER_PANEL;
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 8, 6, 0.42)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(12, 8, 5, 0.4)";
+  roundRect(p.x + 6, p.y + 8, p.w, p.h, 14);
+  ctx.fill();
+  ctx.fillStyle = "#2f1d10";
+  roundRect(p.x, p.y, p.w, p.h, 14);
+  ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(p.x + 4, p.y + 4, p.w - 8, p.h - 8, 11);
+  ctx.fill();
+  const paper = ctx.createLinearGradient(0, p.y + 10, 0, p.y + p.h - 10);
+  paper.addColorStop(0, "#f4e6c8");
+  paper.addColorStop(1, "#dfc69c");
+  ctx.fillStyle = paper;
+  roundRect(p.x + 10, p.y + 10, p.w - 20, p.h - 20, 7);
+  ctx.fill();
+  ctx.textAlign = "left";
+  ctx.font = "bold 22px Segoe UI, Arial";
+  ctx.fillStyle = "#382415";
+  ctx.fillText("ТОВАРЫ ПРОДАВЦА", p.x + 26, p.y + 39);
+  ctx.textAlign = "right";
+  ctx.font = "bold 15px Segoe UI, Arial";
+  ctx.fillStyle = "#6b2d1c";
+  ctx.fillText(`Кошелёк: ${game.money || 0} ₽`, p.x + p.w - 64, p.y + 38);
+  ctx.textAlign = "left";
+  ctx.font = "13px Segoe UI, Arial";
+  ctx.fillStyle = "#6b4c30";
+  ctx.fillText("Клик по товару — продавец отдаст его, а рыбак положит у кассы", p.x + 26, p.y + 59);
+  ctx.strokeStyle = "rgba(105, 72, 38, 0.4)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(p.x + 22, p.y + 68);
+  ctx.lineTo(p.x + p.w - 22, p.y + 68);
+  ctx.stroke();
+  const cb = sellerCloseRect();
+  ctx.fillStyle = "rgba(90, 56, 29, 0.16)";
+  roundRect(cb.x, cb.y, cb.w, cb.h, 6);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(90, 56, 29, 0.55)";
+  ctx.lineWidth = 1.5;
+  roundRect(cb.x, cb.y, cb.w, cb.h, 6);
+  ctx.stroke();
+  ctx.strokeStyle = "#4a2d16";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cb.x + 10, cb.y + 10); ctx.lineTo(cb.x + cb.w - 10, cb.y + cb.h - 10);
+  ctx.moveTo(cb.x + cb.w - 10, cb.y + 10); ctx.lineTo(cb.x + 10, cb.y + cb.h - 10);
+  ctx.stroke();
+
+  for (let i = 0; i < sp.items.length; i++) {
+    const it = sp.items[i];
+    const r = sellerItemRect(i);
+    const hover = game.sellerHover === i && !it.taken;
+    ctx.fillStyle = it.taken ? "rgba(110, 95, 75, 0.12)" : (hover ? "rgba(255, 220, 130, 0.45)" : "rgba(120, 80, 40, 0.09)");
+    roundRect(r.x, r.y, r.w, r.h, 6);
+    ctx.fill();
+    ctx.strokeStyle = hover ? "#b47d2c" : "rgba(120, 85, 45, 0.35)";
+    ctx.lineWidth = hover ? 2.2 : 1.3;
+    roundRect(r.x, r.y, r.w, r.h, 6);
+    ctx.stroke();
+    ctx.save();
+    ctx.globalAlpha = it.taken ? 0.35 : 1;
+    const panelIconScale = it.kind === "hook" ? 0.95 : (it.kind === "bait" ? 0.72 : shopItemScale(it, "shelf") * 0.55);
+    drawShopItemIcon(it, r.x + 34, r.y + r.h / 2, panelIconScale, 0);
+    ctx.restore();
+    ctx.textAlign = "left";
+    ctx.font = "bold 14px Segoe UI, Arial";
+    ctx.fillStyle = it.taken ? "rgba(60, 45, 30, 0.55)" : "#382415";
+    ctx.fillText(it.short, r.x + 64, r.y + 31, r.w - 72);
+    ctx.font = "bold 14px Segoe UI, Arial";
+    ctx.fillStyle = it.taken ? "rgba(60, 45, 30, 0.55)" : "#7a3d1d";
+    ctx.fillText(it.taken ? "куплено" : `${it.price} ₽`, r.x + 64, r.y + 53);
+    if (!it.taken && (game.money || 0) < it.price) {
+      ctx.font = "11px Segoe UI, Arial";
+      ctx.fillStyle = "#9a3d2c";
+      ctx.fillText("не хватает денег", r.x + 64, r.y + 69, r.w - 72);
+    }
+  }
+  ctx.restore();
+}
+
 function drawShopHud() {
   const sp = game.shop;
   ctx.save();
   drawShopSalePanel(sp);
+  if (sp && sp.sellerOpen) drawShopSellerPanel(sp);
+  else drawShopkeeperPrompt();
+  if (game.message && !(sp && sp.sellerOpen)) {
+    const a = Math.min(1, game.message.left / 0.3);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.textAlign = "center";
+    ctx.font = "bold 34px Segoe UI, Arial";
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "rgba(10, 20, 30, 0.75)";
+    ctx.strokeText(game.message.text, W / 2, 130);
+    ctx.fillStyle = game.message.color;
+    ctx.fillText(game.message.text, W / 2, 130);
+    ctx.restore();
+  }
   ctx.fillStyle = "rgba(10, 20, 30, 0.56)";
   roundRect(24, 22, 372, 52, 14);
   ctx.fill();
@@ -2357,15 +2571,26 @@ function drawShopHud() {
     if (sp.phase === "enter") hint = "Входит в рыболовную лавку…";
     else if (sp.phase === "turnLeft" || sp.phase === "placeGear" || sp.phase === "turnRight") hint = game.bucketFish.length ? "Оставляет удочку у двери, ведро с уловом берёт с собой…" : "Оставляет удочку и ведро у двери…";
     else if (sp.phase === "toCounter") hint = "Несёт ведро с уловом к рыболову…";
-    else if (sp.phase === "counter") hint = game.bucketFish.length ? "Показывает рыболову, что в ведре…" : "В ведре пусто — рыболов разводит руками";
+    else if (sp.phase === "counter") hint = game.bucketFish.length ? "Клик по рыболову — продать улов" : "В ведре пусто — клик по рыболову откроет товары";
     else if (sp.phase === "sell") hint = "Рыболов оценивает улов: вес и размер…";
     else if (sp.phase === "sold") hint = "Улов продан! Нажми «Выйти в деревню» или на дверь";
     else if (sp.phase === "idle") {
-      if (game.hoverItem >= 0 && sp.items[game.hoverItem]) {
+      if (sp.sellerOpen) {
+        if (game.sellerHover >= 0 && sp.items[game.sellerHover]) {
+          const it = sp.items[game.sellerHover];
+          hint = it.taken ? "Этот товар уже куплен" : `Купить у продавца: ${it.name} — ${it.price} ₽`;
+        } else {
+          hint = "Выбери товар у продавца · крестик или клик по продавцу — закрыть";
+        }
+      } else if (game.hoverItem >= 0 && sp.items[game.hoverItem]) {
         const it = sp.items[game.hoverItem];
         hint = `Купить: ${it.name} — ${it.price} ₽`;
+      } else if (game.shopkeeperHover) {
+        hint = game.bucketFish.length
+          ? `Клик по продавцу — продать улов (${bucketSaleInfo().total} ₽)`
+          : "Клик по продавцу — открыть товары";
       } else {
-        hint = "Клик по товару — персонаж возьмёт его и поставит у кассы";
+        hint = "Клик по товару на полке или по продавцу — купить · с уловом клик по продавцу — продать";
       }
     }
     else if (sp.phase === "walkToItem") hint = "Идёт к полке…";
@@ -2569,6 +2794,8 @@ function update(dt) {
     updateVillage(dt);
   } else if (game.state === "shop") {
     updateShop(dt);
+  } else if (game.state === "store") {
+    updateStore(dt);
   } else if (game.state === "bait") {
     updateBait(dt);
   }
@@ -3680,8 +3907,15 @@ function updateLeave(dt) {
 // ---------- ДЕРЕВНЯ: ГЛАВНАЯ УЛИЦА ----------
 const VILLAGE_START_X = -300;  // появляется слева за кадром
 const VILLAGE_STAND_X = 70;    // остановка на главной улице
-const VILLAGE_EXIT_X = 570;    // уходит вправо за кадр
+const VILLAGE_EXIT_X = 570;    // уходит вправо за кадром
 const VILLAGE_SPEED = 130;     // скорость шага (полных px/с)
+const VILLAGE_STORE_X = (1128 - C.fisherman.x) / C.fisherman.scale; // дверь обычного магазина
+const VILLAGE_STORE_RECT = { x: 1062, y: 492, w: 152, h: 94 };
+function pointInVillageStore(pt) {
+  if (game.scene !== "village" || game.state !== "village" || !game.village || game.village.phase !== "idle") return false;
+  const r = VILLAGE_STORE_RECT;
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
 
 function enterVillage(fromRight) {
   game.scene = "village";
@@ -3689,6 +3923,7 @@ function enterVillage(fromRight) {
   game.hoverBucket = false;
   game.signHover = false;
   game.lakeSignHover = false;
+  game.storeHover = false;
   game.shopDoorHover = false;
   game.shopExitHover = false;
   game.stow = null;
@@ -3831,6 +4066,32 @@ function updateVillage(dt) {
       return;
     }
     setVillageWalkPose(vl, true);
+  } else if (vl.phase === "toStore") {
+    // Идёт по улице к обычному магазину «Продукты»
+    vl.t += dt;
+    vl.offsetX += VILLAGE_SPEED * dt;
+    vl.phaseW += dt * 9.4;
+    if (vl.offsetX >= VILLAGE_STORE_X) {
+      vl.offsetX = VILLAGE_STORE_X;
+      vl.handPoint = null;
+      game.storeHover = false;
+      enterStore();
+      return;
+    }
+    setVillageWalkPose(vl, false);
+  } else if (vl.phase === "fromStore") {
+    // Выходит из обычного магазина и возвращается на главную улицу
+    vl.t += dt;
+    vl.offsetX -= VILLAGE_SPEED * dt;
+    vl.phaseW += dt * 9.4;
+    if (vl.offsetX <= VILLAGE_STAND_X) {
+      vl.offsetX = VILLAGE_STAND_X;
+      vl.phase = "idle";
+      vl.t = 0;
+      setVillageIdlePose(vl);
+      return;
+    }
+    setVillageWalkPose(vl, true);
   } else if (vl.phase === "after") {
     game.rigPose = null;
     game.rigMatrices = null;
@@ -3856,6 +4117,18 @@ function startVillageToLake() {
   vl.t = 0;
   game.signHover = false;
   game.lakeSignHover = false;
+  game.storeHover = false;
+}
+
+function startVillageToStore() {
+  const vl = game.village;
+  if (game.state !== "village" || !vl || vl.phase !== "idle") return;
+  vl.phase = "toStore";
+  vl.phaseW = 0;
+  vl.t = 0;
+  game.signHover = false;
+  game.lakeSignHover = false;
+  game.storeHover = false;
 }
 
 function returnToPierFromVillage() {
@@ -3982,6 +4255,53 @@ function shopItemAtPoint(pt) {
   return -1;
 }
 
+// Продавец за прилавком (рыболов): клик по нему продаёт улов или открывает товары
+const SHOPKEEPER_RECT = { x: 1124, y: 214, w: 152, h: 268 };
+function pointInShopkeeper(pt) {
+  const sp = game.shop;
+  if (game.state !== "shop" || !sp) return false;
+  if (!(sp.phase === "idle" || sp.phase === "counter" || sp.phase === "sold")) return false;
+  const r = SHOPKEEPER_RECT;
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
+
+const SELLER_PANEL = { x: 214, y: 104, w: 848, h: 444 };
+function sellerPanelRect() { return SELLER_PANEL; }
+function sellerCloseRect() {
+  const p = SELLER_PANEL;
+  return { x: p.x + p.w - 48, y: p.y + 12, w: 34, h: 34 };
+}
+function pointInSellerPanel(pt) {
+  const p = SELLER_PANEL;
+  return pt.x >= p.x && pt.x <= p.x + p.w && pt.y >= p.y && pt.y <= p.y + p.h;
+}
+function pointInSellerClose(pt) {
+  const r = sellerCloseRect();
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
+function sellerItemRect(i) {
+  const p = SELLER_PANEL, pad = 18, gap = 10, cols = 4, rows = 4;
+  const top = p.y + 78;
+  const cellW = (p.w - pad * 2 - gap * (cols - 1)) / cols;
+  const cellH = (p.h - 78 - pad - gap * (rows - 1)) / rows;
+  const col = i % cols, row = Math.floor(i / cols);
+  return {
+    x: p.x + pad + col * (cellW + gap),
+    y: top + row * (cellH + gap),
+    w: cellW,
+    h: cellH
+  };
+}
+function sellerItemAtPoint(pt) {
+  const sp = game.shop;
+  if (game.state !== "shop" || !sp || !sp.sellerOpen) return -1;
+  for (let i = 0; i < sp.items.length; i++) {
+    const r = sellerItemRect(i);
+    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
 // Нормальные размеры предметов: крючки крошечные, удочки — как у входа, стул — как настоящий
 function shopItemScale(item, mode) {
   switch (item.kind) {
@@ -4081,6 +4401,8 @@ function returnToVillageFromShop() {
   game.shopExitHover = false;
   game.shopDoorHover = false;
   game.hoverItem = -1;
+  game.shopkeeperHover = false;
+  game.sellerHover = -1;
   enterVillage(true);
 }
 
@@ -4090,6 +4412,8 @@ function enterShop() {
   game.hoverBucket = false;
   game.signHover = false;
   game.hoverItem = -1;
+  game.shopkeeperHover = false;
+  game.sellerHover = -1;
   game.shopDoorHover = false;
   game.stow = null;
   game.cabinetOpen = 0;
@@ -4124,7 +4448,10 @@ function enterShop() {
     targetItem: -1,
     targetOffset: 0,
     walkLeft: false,
-    itemPlaced: false
+    itemPlaced: false,
+    sellerOpen: false,
+    sellerHover: -1,
+    pendingSell: false
   };
   updateShop(0);
 }
@@ -4271,10 +4598,16 @@ function startShopPick(index) {
   if (game.state !== "shop" || !sp || sp.phase !== "idle") return;
   const it = sp.items[index];
   if (!it || it.taken) return;
+  if ((game.money || 0) < it.price) {
+    showMessage("Не хватает денег — продай улов рыболову", "#ffb3a8", 1.8);
+    return;
+  }
   if (shopItemIsSmall(it) && !canAddPocketItem({ kind: it.kind, name: it.name })) {
     showMessage("В кармане нет свободного места", "#ffd98a", 1.6);
     return;
   }
+  sp.sellerOpen = false;
+  sp.sellerHover = -1;
   const slot = shopSlotRect(it.slot);
   sp.targetItem = index;
   sp.targetOffset = (slot.cx - C.fisherman.x) / C.fisherman.scale;
@@ -4407,17 +4740,12 @@ function updateShop(dt) {
     const built = setShopPose(pose);
     sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
     if (p >= 1) {
-      if (game.bucketFish.length > 0) {
-        sp.phase = "toCounter";
-        sp.t = 0;
-        sp.phaseW = 0;
-      } else {
-        sp.phase = "idle";
-        sp.t = 0;
-        sp.phaseW = 0;
-        sp.offsetX = SHOP_HOME_X;
-        setShopIdlePose(sp);
-      }
+      // Улов больше не продаётся автоматически: ждём клика по рыболову
+      sp.phase = "idle";
+      sp.t = 0;
+      sp.phaseW = 0;
+      sp.offsetX = SHOP_HOME_X;
+      setShopIdlePose(sp);
     }
   } else if (sp.phase === "toCounter") {
     // Несёт ведро с уловом к прилавку рыбака
@@ -4433,12 +4761,15 @@ function updateShop(dt) {
       sp.t = 0;
       sp.phaseW = 0;
       setShopIdlePose(sp);
+      if (sp.pendingSell) {
+        sp.pendingSell = false;
+        startShopSell(sp);
+      }
     }
   } else if (sp.phase === "counter") {
     sp.t += dt;
     setShopIdlePose(sp);
-    // С уловом в ведре подходит к рыболову и сразу показывает, что внутри
-    if (sp.t >= 0.35 && game.bucketFish.length > 0) startShopSell(sp);
+    // Стоит у прилавка с ведром и ждёт клика по рыболову — сам не продаёт
   } else if (sp.phase === "sell") {
     // Поднимает ведро к прилавку, рыболов оценивает и забирает рыбу
     const dur = 1.6;
@@ -4472,8 +4803,10 @@ function updateShop(dt) {
       game.bucketFish = [];
     }
     if (p >= 1) {
-      sp.phase = "sold";
+      showMessage(`Улов продан: +${sp.saleTotal || 0} ₽`, "#b8f28b", 2.2);
+      sp.phase = "stepBack";
       sp.t = 0;
+      sp.phaseW = 0;
     }
   } else if (sp.phase === "sold") {
     sp.t += dt;
@@ -4545,6 +4878,7 @@ function updateShop(dt) {
     if (!sp.carried && p >= 0.48) {
       sp.carried = item;
       item.taken = true;
+      game.money = Math.max(0, (game.money || 0) - (item.price || 0));
       sp.carryX = slot.cx;
       sp.carryY = slot.y + 43;
       sp.carryScale = shopItemScale(item, "shelf");
@@ -4711,6 +5045,647 @@ function updateShop(dt) {
       return;
     }
   }
+}
+
+// ---------- ОБЫЧНЫЙ (НЕ РЫБОЛОВНЫЙ) МАГАЗИН «ПРОДУКТЫ» ----------
+const STORE_GOODS = [
+  { id: "bread",   name: "Хлеб",     short: "Хлеб",     price: 25 },
+  { id: "milk",    name: "Молоко",   short: "Молоко",   price: 35 },
+  { id: "eggs",    name: "Яйца",     short: "Яйца",     price: 45 },
+  { id: "sausage", name: "Колбаса",  short: "Колбаса",  price: 90 },
+  { id: "cheese",  name: "Сыр",      short: "Сыр",      price: 80 },
+  { id: "canned",  name: "Консервы", short: "Консервы", price: 65 },
+  { id: "tea",     name: "Чай",      short: "Чай",      price: 50 },
+  { id: "matches", name: "Спички",   short: "Спички",   price: 10 }
+];
+
+const STORE_START_X = -280;
+const STORE_HOME_X = 250;
+const STORE_SPEED = 130;
+const STORE_EXIT_BTN = { x: W / 2 - 112, y: H - 70, w: 224, h: 44 };
+const STORE_DOOR_RECT = { x: 34, y: 226, w: 148, h: 328 };
+const STORE_SELLER_RECT = { x: 932, y: 226, w: 148, h: 262 };
+const STORE_SHELF_RECT = { x: 160, y: 250, w: 660, h: 290 };
+const STORE_PANEL = { x: 250, y: 168, w: 780, h: 310 };
+
+function storeCanExit() {
+  const st = game.store;
+  return game.state === "store" && !!st && st.phase === "idle";
+}
+function pointInStoreExit(pt) {
+  if (!storeCanExit()) return false;
+  const b = STORE_EXIT_BTN;
+  return pt.x >= b.x && pt.x <= b.x + b.w && pt.y >= b.y && pt.y <= b.y + b.h;
+}
+function pointInStoreDoor(pt) {
+  if (!storeCanExit()) return false;
+  const d = STORE_DOOR_RECT;
+  return pt.x >= d.x && pt.x <= d.x + d.w && pt.y >= d.y && pt.y <= d.y + d.h;
+}
+function pointInStoreSeller(pt) {
+  const st = game.store;
+  if (game.state !== "store" || !st || st.phase !== "idle") return false;
+  const r = STORE_SELLER_RECT;
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
+function pointInStoreShelf(pt) {
+  const st = game.store;
+  if (game.state !== "store" || !st || st.phase !== "idle") return false;
+  const r = STORE_SHELF_RECT;
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
+function pointInStorePanel(pt) {
+  const p = STORE_PANEL;
+  return pt.x >= p.x && pt.x <= p.x + p.w && pt.y >= p.y && pt.y <= p.y + p.h;
+}
+function storeCloseRect() {
+  const p = STORE_PANEL;
+  return { x: p.x + p.w - 48, y: p.y + 12, w: 34, h: 34 };
+}
+function pointInStoreClose(pt) {
+  const r = storeCloseRect();
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
+function storeItemRect(i) {
+  const p = STORE_PANEL, pad = 18, gap = 10, cols = 4, rows = 2;
+  const top = p.y + 76;
+  const cellW = (p.w - pad * 2 - gap * (cols - 1)) / cols;
+  const cellH = (p.h - 76 - pad - gap * (rows - 1)) / rows;
+  const col = i % cols, row = Math.floor(i / cols);
+  return {
+    x: p.x + pad + col * (cellW + gap),
+    y: top + row * (cellH + gap),
+    w: cellW,
+    h: cellH
+  };
+}
+function storeItemAtPoint(pt) {
+  const st = game.store;
+  if (game.state !== "store" || !st || !st.sellerOpen) return -1;
+  for (let i = 0; i < STORE_GOODS.length; i++) {
+    const r = storeItemRect(i);
+    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+function setStoreRig(pose) {
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  return built;
+}
+function setStoreWalkPose(st, facingLeft) {
+  const swing = Math.sin(st.phaseW);
+  const pose = {
+    offsetX: st.offsetX,
+    facingLeft: !!facingLeft,
+    hipDrop: 0.9 * Math.abs(Math.cos(st.phaseW)) * 0.85 + 0.4,
+    lean0: 3, bend1: 1, bend2: 0.5, headTilt: 0,
+    armR: swing * 9, elbowR: -9,
+    armL: -14 + swing * 4, elbowL: -16,
+    rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
+    phase: st.phaseW, stepAmp: 0.85
+  };
+  const built = setStoreRig(pose);
+  st.handPoint = rigLeftHandPoint(pose, built.matrices);
+  st.bucketSwing = swing * 0.05;
+}
+function setStoreIdlePose(st) {
+  const breath = Math.sin(st.t * 1.8) * 0.5;
+  const pose = {
+    offsetX: st.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + breath * 0.2,
+    lean0: 1.8, bend1: 0.8, bend2: 0.4,
+    headTilt: 3 + breath * 0.25,
+    armR: 4, elbowR: -10,
+    armL: -14, elbowL: -16,
+    rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
+    phase: 0, stepAmp: 0.04
+  };
+  const built = setStoreRig(pose);
+  st.handPoint = rigLeftHandPoint(pose, built.matrices);
+  st.bucketSwing = Math.sin(st.t * 1.6) * 0.025;
+}
+
+function enterStore() {
+  game.scene = "store";
+  game.village = null;
+  game.shop = null;
+  game.cityHover = false;
+  game.hoverBucket = false;
+  game.signHover = false;
+  game.lakeSignHover = false;
+  game.storeHover = false;
+  game.storeSellerHover = false;
+  game.storeShelfHover = false;
+  game.storeItemHover = -1;
+  game.hoverItem = -1;
+  game.shopkeeperHover = false;
+  game.sellerHover = -1;
+  game.stow = null;
+  game.cabinetOpen = 0;
+  game.bucketSplash = 0;
+  game.bobber = null;
+  game.hangingFish = null;
+  game.returnWalk = null;
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
+  setState("store");
+  game.store = {
+    phase: "enter",
+    t: 0,
+    offsetX: STORE_START_X,
+    phaseW: 0,
+    handPoint: null,
+    bucketSwing: 0,
+    sellerOpen: false,
+    sellerHover: -1
+  };
+  updateStore(0);
+}
+
+function returnToVillageFromStore() {
+  game.store = null;
+  game.scene = "village";
+  game.storeSellerHover = false;
+  game.storeShelfHover = false;
+  game.storeItemHover = -1;
+  game.storeHover = false;
+  game.signHover = false;
+  game.lakeSignHover = false;
+  setState("village");
+  game.village = {
+    phase: "fromStore",
+    offsetX: VILLAGE_STORE_X,
+    fromRight: false,
+    phaseW: 0,
+    t: 0,
+    handPoint: null,
+    bucketSwing: 0
+  };
+  updateVillage(0);
+}
+
+function startStoreExit() {
+  const st = game.store;
+  if (!storeCanExit()) return;
+  st.sellerOpen = false;
+  st.sellerHover = -1;
+  st.phase = "leave";
+  st.t = 0;
+  st.phaseW = 0;
+  game.storeSellerHover = false;
+  game.storeShelfHover = false;
+  game.storeItemHover = -1;
+}
+
+function updateStore(dt) {
+  const st = game.store;
+  if (!st) return;
+  if (st.phase === "enter") {
+    if (dt > 0) {
+      st.offsetX += STORE_SPEED * dt;
+      st.phaseW += dt * 9.4;
+      if (st.offsetX >= STORE_HOME_X) {
+        st.offsetX = STORE_HOME_X;
+        st.phase = "idle";
+        st.t = 0;
+        st.phaseW = 0;
+        setStoreIdlePose(st);
+      }
+    }
+    if (st.phase === "enter") setStoreWalkPose(st, false);
+  } else if (st.phase === "idle") {
+    st.t += dt;
+    setStoreIdlePose(st);
+  } else if (st.phase === "leave") {
+    st.t += dt;
+    st.phaseW += dt * 9.4;
+    st.offsetX -= STORE_SPEED * dt;
+    setStoreWalkPose(st, true);
+    if (st.offsetX <= STORE_START_X) {
+      returnToVillageFromStore();
+      return;
+    }
+  }
+}
+
+function storeBuyItem(index) {
+  const st = game.store;
+  const good = STORE_GOODS[index];
+  if (!st || !st.sellerOpen || !good) return;
+  if ((game.money || 0) < good.price) {
+    showMessage("Не хватает денег — продай улов рыболову", "#ffb3a8", 1.8);
+    return;
+  }
+  game.money -= good.price;
+  game.pantry[good.id] = (game.pantry[good.id] || 0) + 1;
+  showMessage(`Куплено: ${good.name}`, "#ffe2a0", 1.5);
+}
+
+function drawStoreGoodIcon(good, cx, cy, scale) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  if (scale) ctx.scale(scale, scale);
+  ctx.lineJoin = "round";
+  const outline = "#3a2614";
+  if (good.id === "bread") {
+    ctx.fillStyle = "#c98f4f"; ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.ellipse(0, 2, 16, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#7a4c22"; ctx.lineWidth = 2;
+    for (const bx of [-8, 0, 8]) { ctx.beginPath(); ctx.moveTo(bx - 3, -4); ctx.lineTo(bx + 3, 6); ctx.stroke(); }
+  } else if (good.id === "milk") {
+    ctx.fillStyle = "#f2efe6"; ctx.strokeStyle = "#5a6b78"; ctx.lineWidth = 1.8;
+    roundRect(-7, -12, 14, 26, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#7fa9cf"; ctx.fillRect(-7, -4, 14, 7);
+    ctx.fillStyle = "#4f7ea8"; ctx.fillRect(-4, -17, 8, 5);
+  } else if (good.id === "eggs") {
+    ctx.fillStyle = "#bf9b6d"; ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
+    roundRect(-15, 0, 30, 12, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#f7f0df"; ctx.strokeStyle = "#8a7b64"; ctx.lineWidth = 1.2;
+    for (const ex of [-8, 0, 8]) { ctx.beginPath(); ctx.ellipse(ex, -3, 5, 7, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke(); }
+  } else if (good.id === "sausage") {
+    ctx.fillStyle = "#a34a3a"; ctx.strokeStyle = "#4d2119"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.ellipse(0, 0, 17, 8, -0.18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = "#e0c07a"; ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(-16, 2); ctx.lineTo(-19, 5); ctx.moveTo(15, -4); ctx.lineTo(18, -7); ctx.stroke();
+  } else if (good.id === "cheese") {
+    ctx.fillStyle = "#e9c35a"; ctx.strokeStyle = "#7a5a1e"; ctx.lineWidth = 1.8;
+    ctx.beginPath(); ctx.moveTo(-15, 6); ctx.lineTo(14, 6); ctx.lineTo(14, -2); ctx.lineTo(2, -12); ctx.lineTo(-15, -4); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#b98d2f";
+    for (const [hx, hy, hr] of [[-5, 1, 2.2], [5, 2, 1.8], [8, -3, 1.6]]) { ctx.beginPath(); ctx.arc(hx, hy, hr, 0, Math.PI * 2); ctx.fill(); }
+  } else if (good.id === "canned") {
+    ctx.fillStyle = "#aeb6ba"; ctx.strokeStyle = "#4a555c"; ctx.lineWidth = 1.8;
+    roundRect(-9, -12, 18, 24, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#b8533d"; ctx.fillRect(-9, -4, 18, 10);
+    ctx.fillStyle = "#e6d7ac"; ctx.beginPath(); ctx.arc(0, 1, 3, 0, Math.PI * 2); ctx.fill();
+  } else if (good.id === "tea") {
+    ctx.fillStyle = "#b2432e"; ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
+    roundRect(-10, -13, 20, 26, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#f1d58a"; ctx.fillRect(-6, -7, 12, 7);
+    ctx.fillStyle = "#f1d58a"; ctx.font = "bold 7px Segoe UI, Arial"; ctx.textAlign = "center";
+    ctx.fillText("ЧАЙ", 0, 10);
+  } else if (good.id === "matches") {
+    ctx.fillStyle = "#d9b57a"; ctx.strokeStyle = outline; ctx.lineWidth = 1.6;
+    roundRect(-11, -7, 22, 15, 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#8f5a2e"; ctx.fillRect(-11, -1, 22, 5);
+    ctx.strokeStyle = "#c9a06a"; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(4, -7); ctx.lineTo(12, -15); ctx.stroke();
+    ctx.fillStyle = "#b2432e"; ctx.beginPath(); ctx.arc(12, -15, 2.3, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawStorekeeper() {
+  const cx = 1006, cy = 354;
+  const bob = Math.sin((game.time || 0) * 1.7) * 1.1;
+  const hy = cy + bob;
+  ctx.save();
+  // туловище
+  ctx.fillStyle = "#7a5335";
+  roundRect(cx - 44, cy + 25, 88, 140, 22);
+  ctx.fill();
+  // голубой фартук
+  ctx.fillStyle = "#5f87a8";
+  roundRect(cx - 30, cy + 52, 60, 112, 10);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(30,50,70,0.45)";
+  ctx.lineWidth = 1.5;
+  ctx.stroke();
+  ctx.fillStyle = "#416581";
+  roundRect(cx - 14, cy + 88, 28, 20, 4);
+  ctx.fill();
+  // шея
+  ctx.fillStyle = "#e0a174";
+  ctx.fillRect(cx - 8, cy + 15, 16, 16);
+  // голова
+  ctx.fillStyle = "#f0bc8c";
+  ctx.beginPath();
+  ctx.ellipse(cx, hy, 23, 25, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#3a2a20";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  // волосы/платок
+  ctx.fillStyle = "#8a5a36";
+  ctx.beginPath();
+  ctx.arc(cx, hy - 7, 23, Math.PI, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#6f4528";
+  roundRect(cx - 24, hy - 20, 48, 10, 5);
+  ctx.fill();
+  // глаза и улыбка
+  ctx.fillStyle = "#2b1d13";
+  ctx.beginPath(); ctx.arc(cx - 8, hy + 1, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(cx + 8, hy + 1, 2.2, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = "#8a3d2c";
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(cx, hy + 8, 7, 0.2, Math.PI - 0.2); ctx.stroke();
+  if (game.storeSellerHover && !game.store.sellerOpen) {
+    ctx.strokeStyle = "rgba(255, 224, 138, 0.9)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx, hy - 1, 34, 40, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawStoreScene() {
+  const st = game.store;
+  // стены
+  const wall = ctx.createLinearGradient(0, 0, 0, 560);
+  wall.addColorStop(0, "#d8c19c");
+  wall.addColorStop(0.55, "#e6d2b0");
+  wall.addColorStop(1, "#c3a57d");
+  ctx.fillStyle = wall;
+  ctx.fillRect(0, 0, W, 560);
+  // окно слева
+  ctx.fillStyle = "#8f6339";
+  roundRect(170, 118, 180, 92, 6); ctx.fill();
+  ctx.fillStyle = "#a9d3e3";
+  roundRect(178, 126, 164, 76, 3); ctx.fill();
+  ctx.strokeStyle = "#8f6339"; ctx.lineWidth = 5;
+  ctx.beginPath(); ctx.moveTo(260, 126); ctx.lineTo(260, 202); ctx.moveTo(178, 164); ctx.lineTo(342, 164); ctx.stroke();
+  ctx.fillStyle = "rgba(255,255,255,0.35)";
+  ctx.beginPath(); ctx.moveTo(190, 130); ctx.lineTo(224, 130); ctx.lineTo(190, 168); ctx.fill();
+  // пол
+  const floor = ctx.createLinearGradient(0, 560, 0, H);
+  floor.addColorStop(0, "#a67b52");
+  floor.addColorStop(1, "#7f5a38");
+  ctx.fillStyle = floor;
+  ctx.fillRect(0, 560, W, H - 560);
+  for (let i = 0; i < 9; i++) {
+    ctx.strokeStyle = "rgba(60, 38, 18, 0.25)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 578 + i * 18);
+    ctx.lineTo(W, 574 + i * 18);
+    ctx.stroke();
+  }
+  // стеллаж с продуктами
+  ctx.fillStyle = "rgba(20,12,6,0.28)";
+  roundRect(166, 258, 660, 290, 8); ctx.fill();
+  ctx.fillStyle = "#3a2614";
+  roundRect(160, 250, 660, 290, 8); ctx.fill();
+  ctx.fillStyle = "#57391f";
+  ctx.fillRect(170, 260, 640, 270);
+  for (const sy of [390, 520]) {
+    ctx.fillStyle = "#8f6039";
+    ctx.fillRect(170, sy, 640, 9);
+    ctx.fillStyle = "rgba(255,225,175,0.3)";
+    ctx.fillRect(170, sy, 640, 2);
+  }
+  ctx.textAlign = "center";
+  ctx.font = "bold 26px Segoe UI, Arial";
+  ctx.fillStyle = "#f4e3bd";
+  ctx.fillText("ПРОДУКТЫ", 490, 296);
+  for (let i = 0; i < STORE_GOODS.length; i++) {
+    const col = i % 4, row = Math.floor(i / 4);
+    const gx = 270 + col * 150;
+    const gy = row === 0 ? 350 : 478;
+    ctx.fillStyle = "rgba(20, 12, 7, 0.35)";
+    ctx.beginPath(); ctx.ellipse(gx, gy + 24, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
+    drawStoreGoodIcon(STORE_GOODS[i], gx, gy, 1.55);
+    ctx.font = "bold 13px Segoe UI, Arial";
+    ctx.fillStyle = "#f2e2c2";
+    ctx.fillText(STORE_GOODS[i].short, gx, gy + 42);
+    ctx.font = "12px Segoe UI, Arial";
+    ctx.fillStyle = "#f0c97c";
+    ctx.fillText(`${STORE_GOODS[i].price} ₽`, gx, gy + 58);
+  }
+  if (game.storeShelfHover && st && !st.sellerOpen && st.phase === "idle") {
+    ctx.strokeStyle = "rgba(255, 224, 138, 0.9)";
+    ctx.lineWidth = 3;
+    roundRect(STORE_SHELF_RECT.x, STORE_SHELF_RECT.y, STORE_SHELF_RECT.w, STORE_SHELF_RECT.h, 8);
+    ctx.stroke();
+  }
+  // дверь слева
+  ctx.fillStyle = "#6b4a2c";
+  roundRect(64, 258, 88, 232, 4);
+  ctx.fill();
+  ctx.fillStyle = "#4f331d";
+  roundRect(72, 266, 72, 216, 3);
+  ctx.fill();
+  ctx.fillStyle = "#d9b25f";
+  ctx.beginPath(); ctx.arc(133, 380, 4, 0, Math.PI * 2); ctx.fill();
+  // продавец
+  drawStorekeeper();
+  // прилавок
+  ctx.fillStyle = "rgba(20, 14, 8, 0.3)";
+  ctx.beginPath(); ctx.ellipse(1090, 650, 190, 13, 0, 0, Math.PI * 2); ctx.fill();
+  const counter = ctx.createLinearGradient(0, 486, 0, 650);
+  counter.addColorStop(0, "#9a6a3e");
+  counter.addColorStop(0.6, "#7b512c");
+  counter.addColorStop(1, "#58381d");
+  ctx.fillStyle = counter;
+  roundRect(908, 486, 372, 164, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#3b2513";
+  ctx.lineWidth = 3;
+  roundRect(908, 486, 372, 164, 4);
+  ctx.stroke();
+  for (let i = 0; i < 3; i++) {
+    const px = 920 + i * 118;
+    ctx.fillStyle = "rgba(35, 20, 10, 0.3)";
+    ctx.fillRect(px, 500, 104, 132);
+    ctx.strokeStyle = "rgba(205, 155, 95, 0.28)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(px, 500, 104, 132);
+  }
+  ctx.fillStyle = "#a9774a";
+  ctx.fillRect(904, 484, 380, 12);
+  ctx.fillStyle = "rgba(255, 228, 180, 0.35)";
+  ctx.fillRect(904, 484, 380, 3);
+  // касса
+  const regX = 1130, regY = 430;
+  ctx.fillStyle = "#3d444b";
+  roundRect(regX, regY, 104, 56, 5); ctx.fill();
+  ctx.fillStyle = "#59626b";
+  roundRect(regX + 4, regY + 4, 96, 18, 3); ctx.fill();
+  ctx.fillStyle = "#25352e";
+  roundRect(regX + 10, regY + 26, 52, 16, 2); ctx.fill();
+  ctx.fillStyle = "#9fe08a"; ctx.font = "bold 11px Consolas, monospace"; ctx.textAlign = "left";
+  ctx.fillText(`${game.money || 0} ₽`, regX + 14, regY + 38);
+  ctx.fillStyle = "#8b949c";
+  for (let rx = 0; rx < 5; rx++) for (let ry = 0; ry < 2; ry++) ctx.fillRect(regX + 68 + rx * 6, regY + 27 + ry * 7, 4, 4);
+}
+
+function drawStoreSellerPrompt() {
+  const st = game.store;
+  if (!st || st.sellerOpen) return;
+  if (!game.storeSellerHover && !game.storeShelfHover) return;
+  const text = game.storeSellerHover ? "Товары продавца" : "Клик — посмотреть товары";
+  ctx.save();
+  ctx.font = "bold 16px Segoe UI, Arial";
+  const tw = ctx.measureText(text).width;
+  const bw = tw + 32, bh = 38;
+  const x = game.storeShelfHover && !game.storeSellerHover ? STORE_SHELF_RECT.x + STORE_SHELF_RECT.w / 2 - bw / 2 : W - bw - 24;
+  const y = 206;
+  ctx.fillStyle = "rgba(28, 18, 10, 0.94)";
+  roundRect(x, y, bw, bh, 9); ctx.fill();
+  ctx.strokeStyle = "#ffd98a"; ctx.lineWidth = 2; roundRect(x, y, bw, bh, 9); ctx.stroke();
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffe6ad";
+  ctx.fillText(text, x + bw / 2, y + bh / 2 + 1);
+  ctx.textBaseline = "alphabetic";
+  ctx.restore();
+}
+
+function drawStoreSellerPanel(st) {
+  const p = STORE_PANEL;
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 8, 6, 0.42)";
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = "rgba(12, 8, 5, 0.4)";
+  roundRect(p.x + 6, p.y + 8, p.w, p.h, 14); ctx.fill();
+  ctx.fillStyle = "#2f1d10";
+  roundRect(p.x, p.y, p.w, p.h, 14); ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(p.x + 4, p.y + 4, p.w - 8, p.h - 8, 11); ctx.fill();
+  const paper = ctx.createLinearGradient(0, p.y + 10, 0, p.y + p.h - 10);
+  paper.addColorStop(0, "#f5ead0"); paper.addColorStop(1, "#e0c9a1");
+  ctx.fillStyle = paper;
+  roundRect(p.x + 10, p.y + 10, p.w - 20, p.h - 20, 7); ctx.fill();
+  ctx.textAlign = "left";
+  ctx.font = "bold 22px Segoe UI, Arial";
+  ctx.fillStyle = "#2f4228";
+  ctx.fillText("ПРОДУКТОВЫЙ МАГАЗИН", p.x + 26, p.y + 39);
+  ctx.textAlign = "right";
+  ctx.font = "bold 15px Segoe UI, Arial";
+  ctx.fillStyle = "#6b2d1c";
+  ctx.fillText(`Кошелёк: ${game.money || 0} ₽`, p.x + p.w - 64, p.y + 38);
+  ctx.textAlign = "left";
+  ctx.font = "13px Segoe UI, Arial";
+  ctx.fillStyle = "#6b4c30";
+  ctx.fillText("Клик по товару — купить · крестик или клик по продавцу — закрыть", p.x + 26, p.y + 58);
+  ctx.strokeStyle = "rgba(105, 72, 38, 0.4)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(p.x + 22, p.y + 66); ctx.lineTo(p.x + p.w - 22, p.y + 66); ctx.stroke();
+  const cb = storeCloseRect();
+  ctx.fillStyle = "rgba(90, 56, 29, 0.16)";
+  roundRect(cb.x, cb.y, cb.w, cb.h, 6); ctx.fill();
+  ctx.strokeStyle = "rgba(90, 56, 29, 0.55)";
+  ctx.lineWidth = 1.5; roundRect(cb.x, cb.y, cb.w, cb.h, 6); ctx.stroke();
+  ctx.strokeStyle = "#4a2d16"; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cb.x + 10, cb.y + 10); ctx.lineTo(cb.x + cb.w - 10, cb.y + cb.h - 10);
+  ctx.moveTo(cb.x + cb.w - 10, cb.y + 10); ctx.lineTo(cb.x + 10, cb.y + cb.h - 10);
+  ctx.stroke();
+  for (let i = 0; i < STORE_GOODS.length; i++) {
+    const g = STORE_GOODS[i];
+    const r = storeItemRect(i);
+    const hover = game.storeItemHover === i;
+    ctx.fillStyle = hover ? "rgba(255, 220, 130, 0.45)" : "rgba(120, 80, 40, 0.09)";
+    roundRect(r.x, r.y, r.w, r.h, 6); ctx.fill();
+    ctx.strokeStyle = hover ? "#b47d2c" : "rgba(120, 85, 45, 0.35)";
+    ctx.lineWidth = hover ? 2.2 : 1.3;
+    roundRect(r.x, r.y, r.w, r.h, 6); ctx.stroke();
+    drawStoreGoodIcon(g, r.x + 42, r.y + r.h / 2, 1.55);
+    ctx.textAlign = "left";
+    ctx.font = "bold 15px Segoe UI, Arial";
+    ctx.fillStyle = "#2f3a24";
+    ctx.fillText(g.short, r.x + 78, r.y + 38, r.w - 86);
+    ctx.font = "bold 15px Segoe UI, Arial";
+    ctx.fillStyle = "#7a3d1d";
+    ctx.fillText(`${g.price} ₽`, r.x + 78, r.y + 61);
+    if ((game.money || 0) < g.price) {
+      ctx.font = "11px Segoe UI, Arial";
+      ctx.fillStyle = "#9a3d2c";
+      ctx.fillText("не хватает денег", r.x + 78, r.y + 80, r.w - 86);
+    }
+    const have = game.pantry[g.id] || 0;
+    if (have > 0) {
+      ctx.textAlign = "right";
+      ctx.font = "11px Segoe UI, Arial";
+      ctx.fillStyle = "#3f6a3b";
+      ctx.fillText(`куплено: ${have}`, r.x + r.w - 10, r.y + r.h - 10);
+    }
+  }
+  ctx.restore();
+}
+
+function drawStoreHud() {
+  const st = game.store;
+  ctx.save();
+  if (st && st.sellerOpen) drawStoreSellerPanel(st);
+  else drawStoreSellerPrompt();
+  if (game.message && !(st && st.sellerOpen)) {
+    const a = Math.min(1, game.message.left / 0.3);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.textAlign = "center";
+    ctx.font = "bold 34px Segoe UI, Arial";
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "rgba(10, 20, 30, 0.75)";
+    ctx.strokeText(game.message.text, W / 2, 130);
+    ctx.fillStyle = game.message.color;
+    ctx.fillText(game.message.text, W / 2, 130);
+    ctx.restore();
+  }
+  ctx.fillStyle = "rgba(10, 20, 30, 0.56)";
+  roundRect(24, 22, 378, 52, 14); ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.font = "bold 20px Segoe UI, Arial";
+  ctx.fillText("Обычный магазин «Продукты»", 44, 55);
+  const basket = Object.values(game.pantry).reduce((s, n) => s + n, 0);
+  ctx.fillStyle = "rgba(10, 20, 30, 0.56)";
+  roundRect(W - 386, 22, 362, 52, 14); ctx.fill();
+  ctx.fillStyle = "#ffd98a";
+  ctx.textAlign = "right";
+  ctx.font = "bold 18px Segoe UI, Arial";
+  ctx.fillText(`Кошелёк: ${game.money || 0} ₽ · В корзине: ${basket}`, W - 42, 55);
+  let hint = "";
+  if (st) {
+    if (st.phase === "enter") hint = "Заходит в продуктовый магазин…";
+    else if (st.phase === "leave") hint = "Выходит из магазина в деревню…";
+    else if (st.phase === "idle") {
+      if (st.sellerOpen) {
+        if (game.storeItemHover >= 0) {
+          const g = STORE_GOODS[game.storeItemHover];
+          hint = (game.money || 0) < g.price ? `Не хватает денег на «${g.name}» — нужно ${g.price} ₽` : `Купить: ${g.name} — ${g.price} ₽`;
+        } else {
+          hint = "Клик по товару — купить · крестик или клик по продавцу — закрыть";
+        }
+      } else if (game.storeSellerHover) {
+        hint = "Клик по продавцу — открыть товары";
+      } else if (game.storeShelfHover) {
+        hint = "Клик по полкам — посмотреть товары";
+      } else {
+        hint = "Это обычный магазин продуктов · клик по продавцу или полке — товары";
+      }
+    }
+  }
+  const canExit = storeCanExit();
+  if (hint) {
+    ctx.textAlign = "center";
+    ctx.font = "20px Segoe UI, Arial";
+    const tw = ctx.measureText(hint).width;
+    const hy = canExit ? H - 116 : H - 56;
+    ctx.fillStyle = "rgba(10, 20, 30, 0.52)";
+    roundRect(W / 2 - tw / 2 - 18, hy, tw + 36, 36, 10);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(hint, W / 2, hy + 25);
+  }
+  if (canExit) {
+    const b = STORE_EXIT_BTN;
+    ctx.fillStyle = game.shopExitHover ? "#8a5a30" : "#5a3a20";
+    roundRect(b.x, b.y, b.w, b.h, 8); ctx.fill();
+    ctx.strokeStyle = game.shopExitHover ? "#ffe08a" : "#c89557";
+    ctx.lineWidth = 2.5;
+    roundRect(b.x, b.y, b.w, b.h, 8); ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.font = "bold 18px Segoe UI, Arial";
+    ctx.fillStyle = "#f6e3bb";
+    ctx.fillText("Выйти в деревню", W / 2, b.y + 29);
+  }
+  ctx.restore();
 }
 
 // ---------- ПРИКОРМКА: АНИМАЦИЯ И ЭФФЕКТ НА ВОДЕ ----------
@@ -8401,6 +9376,10 @@ function fishermanScreenX() {
     if (!game.shop || !game.rigPose) return null;
     return f.x + game.shop.offsetX * f.scale;
   }
+  if (game.state === "store") {
+    if (!game.store || !game.rigPose) return null;
+    return f.x + game.store.offsetX * f.scale;
+  }
   if ((game.state === "reel" || game.state === "intro" || game.state === "arriving" || game.state === "result" || game.state === "bucket" || game.state === "leaving" || game.state === "bait") && game.rigPose) {
     return f.x + game.rigPose.offsetX * f.scale;
   }
@@ -9439,6 +10418,9 @@ function drawCarriedBucket() {
   } else if (game.scene === "fishing" && game.arrive && game.arrive.handPoint) {
     h = game.arrive.handPoint;
     swing = game.arrive.bucketSwing || 0;
+  } else if (game.scene === "store" && game.store && game.store.handPoint) {
+    h = game.store.handPoint;
+    swing = game.store.bucketSwing || 0;
   }
   if (!h) return;
   ctx.save();
@@ -9688,6 +10670,9 @@ function render() {
   if (game.scene === "shop") {
     drawShopScene();
     drawFishermanShadow();
+  } else if (game.scene === "store") {
+    drawStoreScene();
+    drawFishermanShadow();
   } else if (game.scene === "village") {
     drawVillageScene();
     drawFishermanShadow();
@@ -9701,7 +10686,7 @@ function render() {
     drawLyingRod();
   }
 
-  if (game.state === "village" || game.state === "shop") {
+  if (game.state === "village" || game.state === "shop" || game.state === "store") {
     if (rigReady() && game.rigPose && game.rigMatrices) drawRigFisherman();
   } else if ((game.state === "reel" || game.state === "intro" || game.state === "arriving" || game.state === "result" || game.state === "bucket" || game.state === "leaving" || game.state === "bait") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
@@ -9745,6 +10730,8 @@ function render() {
   if (game.scene === "shop") {
     drawShopCarriedItem();
     drawShopHud();
+  } else if (game.scene === "store") {
+    drawStoreHud();
   } else if (game.scene === "village") {
     drawVillageHud();
   } else {
@@ -9786,10 +10773,22 @@ function updateHover(pt) {
     game.village.phase === "idle" && pointInShopSign(pt);
   const overLakeSign = game.scene === "village" && game.state === "village" && game.village &&
     game.village.phase === "idle" && pointInLakeSign(pt);
-  const overShopExit = pointInShopExit(pt);
-  const overShopDoor = pointInShopDoor(pt);
-  const shopIdx = shopItemAtPoint(pt);
+  const overStore = pointInVillageStore(pt);
+  const overShopExit = pointInShopExit(pt) || pointInStoreExit(pt);
+  const overShopDoor = pointInShopDoor(pt) || pointInStoreDoor(pt);
+  const spNow = game.shop;
+  const sellerOpen = !!(spNow && spNow.sellerOpen);
+  const shopIdx = sellerOpen ? -1 : shopItemAtPoint(pt);
   const overShopItem = shopIdx >= 0;
+  const overShopkeeper = pointInShopkeeper(pt);
+  const sellerIdx = sellerOpen ? sellerItemAtPoint(pt) : -1;
+  const overSellerClose = sellerOpen && pointInSellerClose(pt);
+  const stNow = game.store;
+  const storePanelOpen = !!(stNow && stNow.sellerOpen);
+  const storeIdx = storePanelOpen ? storeItemAtPoint(pt) : -1;
+  const overStoreClose = storePanelOpen && pointInStoreClose(pt);
+  const overStoreSeller = pointInStoreSeller(pt);
+  const overStoreShelf = !storePanelOpen && pointInStoreShelf(pt);
   const st = game.stow;
   const invOpen = st && st.invOpen !== false;
   const clickClose = bucketSeated() && (bucketFull()
@@ -9802,15 +10801,24 @@ function updateHover(pt) {
   game.pocketSlotHover = pocketSlot;
   game.signHover = overSign;
   game.lakeSignHover = overLakeSign;
+  game.storeHover = overStore;
   game.hoverItem = overShopItem ? shopIdx : -1;
+  game.shopkeeperHover = overShopkeeper;
+  game.sellerHover = sellerIdx;
+  game.storeSellerHover = overStoreSeller;
+  game.storeShelfHover = overStoreShelf;
+  game.storeItemHover = storeIdx;
   game.shopExitHover = overShopExit;
   game.shopDoorHover = overShopDoor;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overSign || overLakeSign || overShopExit || overShopDoor || overShopItem) ? "pointer" : "default";
+  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overSign || overLakeSign || overStore || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape") {
-    if (game.pocketOpen) closePocket();
+    if (game.store && game.store.sellerOpen) { game.store.sellerOpen = false; game.storeItemHover = -1; }
+    else if (game.state === "store" && storeCanExit()) startStoreExit();
+    else if (game.shop && game.shop.sellerOpen) { game.shop.sellerOpen = false; game.sellerHover = -1; }
+    else if (game.pocketOpen) closePocket();
     else if (shopCanExit()) startShopExit();
     else closeBucketVisit();
     return;
@@ -9840,16 +10848,68 @@ canvas.addEventListener("pointerdown", (e) => {
     if (game.village && game.village.phase === "idle") {
       if (pointInShopSign(pt)) startVillageLeave();
       else if (pointInLakeSign(pt)) startVillageToLake();
+      else if (pointInVillageStore(pt)) startVillageToStore();
+    }
+    updateHover(pt);
+    return;
+  }
+  if (game.state === "store") {
+    const st = game.store;
+    if (pointInStoreExit(pt) || pointInStoreDoor(pt)) {
+      if (st) st.sellerOpen = false;
+      startStoreExit();
+    } else if (st) {
+      if (st.sellerOpen) {
+        const idx = storeItemAtPoint(pt);
+        if (idx >= 0) storeBuyItem(idx);
+        else if (pointInStoreClose(pt) || pointInStoreSeller(pt) || !pointInStorePanel(pt)) {
+          st.sellerOpen = false;
+          st.sellerHover = -1;
+          game.storeItemHover = -1;
+        }
+      } else if (st.phase === "idle" && (pointInStoreSeller(pt) || pointInStoreShelf(pt))) {
+        st.sellerOpen = true;
+        st.sellerHover = -1;
+      }
     }
     updateHover(pt);
     return;
   }
   if (game.state === "shop") {
+    const sp = game.shop;
     if (pointInShopExit(pt) || pointInShopDoor(pt)) {
+      if (sp) sp.sellerOpen = false;
       startShopExit();
-    } else if (game.shop && game.shop.phase === "idle") {
-      const idx = shopItemAtPoint(pt);
-      if (idx >= 0) startShopPick(idx);
+    } else if (sp) {
+      if (sp.sellerOpen) {
+        const idx = sellerItemAtPoint(pt);
+        if (idx >= 0) {
+          if (!sp.items[idx].taken && sp.phase === "idle") startShopPick(idx);
+        } else if (pointInSellerClose(pt) || pointInShopkeeper(pt) || !pointInSellerPanel(pt)) {
+          sp.sellerOpen = false;
+          sp.sellerHover = -1;
+        }
+      } else if (pointInShopkeeper(pt)) {
+        if (game.bucketFish.length > 0) {
+          if (sp.phase === "counter") {
+            startShopSell(sp);
+          } else if (sp.phase === "idle") {
+            sp.pendingSell = true;
+            sp.sellerOpen = false;
+            sp.phase = "toCounter";
+            sp.t = 0;
+            sp.phaseW = 0;
+          }
+        } else if (sp.phase === "idle" || sp.phase === "counter" || sp.phase === "sold") {
+          if (sp.phase !== "idle") { sp.phase = "idle"; sp.t = 0; sp.phaseW = 0; }
+          sp.sellerOpen = true;
+          sp.sellerHover = -1;
+          sp.pendingSell = false;
+        }
+      } else if (sp.phase === "idle") {
+        const idx = shopItemAtPoint(pt);
+        if (idx >= 0) startShopPick(idx);
+      }
     }
     updateHover(pt);
     return;
