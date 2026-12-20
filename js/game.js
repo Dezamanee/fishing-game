@@ -161,6 +161,8 @@ const game = {
   returnWalk: null,     // возврат на исходное место после поимки { offsetX, phase }
   stow: null,           // анимация «снять рыбку с удочки → донести до ведра → положить»
   bucketSplash: 0,      // таймер всплеска в ведре после броска рыбки
+  bucketFish: [],       // улов в ведре (не больше 5 рыб)
+  cabinetOpen: 0,       // 0..1 — шкафчик с уловом плавно выезжает у ведра
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -518,6 +520,7 @@ function update(dt) {
           fishAlpha: 1,
           dropStart: false,
           splashDone: false,
+          fishStored: false,
           rodDown: false
         };
       } else {
@@ -533,6 +536,16 @@ function update(dt) {
   if (game.bucketSplash > 0) {
     game.bucketSplash = Math.max(0, game.bucketSplash - dt);
   }
+  // Шкафчик с уловом выезжает, когда рыбак подходит к ведру, и закрывается при уходе
+  const stCur = game.stow;
+  let nearBucket = false;
+  if (stCur) {
+    if (stCur.phase === "drop") nearBucket = true;
+    else if ((stCur.phase === "walk" || stCur.phase === "back") && stCur.offsetX < -28) nearBucket = true;
+  }
+  const cabTarget = nearBucket ? 1 : 0;
+  game.cabinetOpen += (cabTarget - game.cabinetOpen) * (1 - Math.exp(-dt * 7.5));
+  if (Math.abs(game.cabinetOpen - cabTarget) < 0.004) game.cabinetOpen = cabTarget;
   updateLineBend(dt, prevBob);
 }
 
@@ -979,6 +992,13 @@ function updateStow(dt) {
       if (st.dropStart && !st.splashDone) {
         st.splashDone = true;
         game.bucketSplash = 0.5;
+        if (!st.fishStored) {
+          st.fishStored = true;
+          const hf = game.hangingFish;
+          if (hf && game.bucketFish.length < 5) {
+            game.bucketFish.push({ name: hf.name, color: hf.color, weight: hf.weight });
+          }
+        }
       }
     }
     if (p >= 1) {
@@ -4139,6 +4159,87 @@ function drawStowOverlay() {
   }
 }
 
+// Шкафчик с уловом у ведра: выезжает слева направо, 5 ячеек с рыбами
+function drawCabinet() {
+  const open = Math.max(0, Math.min(1, game.cabinetOpen || 0));
+  if (open <= 0.01) return;
+  const x = 24, y = 108, w = 356, h = 124;
+  const maxFish = 5;
+  const rev = easeInOutQuad(open);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x - 8, y - 8, (w + 16) * rev, h + 24);
+  ctx.clip();
+
+  // тень
+  ctx.fillStyle = "rgba(5, 14, 20, 0.35)";
+  roundRect(x + 5, y + 7, w, h, 10);
+  ctx.fill();
+  // корпус шкафчика
+  ctx.fillStyle = "#2f1d10";
+  roundRect(x, y, w, h, 10);
+  ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(x + 3, y + 3, w - 6, h - 6, 8);
+  ctx.fill();
+  ctx.fillStyle = "#57361b";
+  roundRect(x + 6, y + 6, w - 12, h - 12, 6);
+  ctx.fill();
+  ctx.fillStyle = "rgba(233, 190, 120, 0.25)";
+  ctx.fillRect(x + 10, y + 4, w - 20, 2);
+
+  // табличка с названием и количеством
+  ctx.fillStyle = "#3a2614";
+  roundRect(x + 13, y + 10, w - 26, 22, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#a06c3a";
+  ctx.lineWidth = 1;
+  roundRect(x + 13, y + 10, w - 26, 22, 4);
+  ctx.stroke();
+  ctx.textAlign = "left";
+  ctx.font = "bold 14px Segoe UI, Arial";
+  ctx.fillStyle = "#f0dcb0";
+  ctx.fillText("УЛОВ", x + 24, y + 26);
+  ctx.textAlign = "right";
+  ctx.fillStyle = game.bucketFish.length >= maxFish ? "#ffd06a" : "#c9e2d2";
+  ctx.fillText(`${game.bucketFish.length}/${maxFish}`, x + w - 24, y + 26);
+
+  // пять ячеек-полочек
+  const pad = 13, gap = 5, slotW = 62, slotH = 78, slotY = y + 36;
+  for (let i = 0; i < maxFish; i++) {
+    const sx = x + pad + i * (slotW + gap);
+    ctx.fillStyle = "#23160c";
+    roundRect(sx, slotY, slotW, slotH, 4);
+    ctx.fill();
+    ctx.fillStyle = "#122329";
+    roundRect(sx + 2, slotY + 2, slotW - 4, slotH - 4, 3);
+    ctx.fill();
+    ctx.fillStyle = "rgba(6, 15, 20, 0.55)";
+    ctx.fillRect(sx + 3, slotY + 5, slotW - 6, 3);
+
+    const f = game.bucketFish[i];
+    if (f) {
+      drawFishIcon(sx + slotW / 2, slotY + 31, 52, 34, f.color, 1, 0, 0);
+      ctx.textAlign = "center";
+      ctx.font = "bold 10px Segoe UI, Arial";
+      ctx.fillStyle = "#e4f1ee";
+      ctx.fillText(f.name || "Рыба", sx + slotW / 2, slotY + 60);
+      if (f.weight != null) {
+        ctx.font = "9px Segoe UI, Arial";
+        ctx.fillStyle = "#9fb8bd";
+        ctx.fillText(`${f.weight.toFixed(2)} кг`, sx + slotW / 2, slotY + 72);
+      }
+    } else {
+      ctx.strokeStyle = "rgba(130, 170, 175, 0.18)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.ellipse(sx + slotW / 2, slotY + 32, 16, 8, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
 function drawHud() {
   // счётчик
   ctx.fillStyle = "rgba(10, 20, 30, 0.55)";
@@ -4258,6 +4359,7 @@ function render() {
   drawStowOverlay();
   drawBobber();
   drawFishMinigame();
+  drawCabinet();
   drawHud();
 }
 
