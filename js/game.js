@@ -169,6 +169,7 @@ const game = {
   cityHover: false,     // курсор наведён на значок города
   citySlide: 0,         // 0..1 — выдвижение вкладки города из левого края
   leave: null,          // анимация ухода в город { phase, t, offsetX, ... }
+  arrive: null,         // анимация возвращения на озеро из деревни { phase, t, offsetX, ... }
   village: null,        // сцена деревни: { phase: enter|idle|leave|after, offsetX, phaseW, handPoint, bucketSwing }
   signHover: false,     // курсор на табличке «РЫБОЛОВ»
   lakeSignHover: false, // курсор на табличке «ОЗЕРО»
@@ -2562,6 +2563,8 @@ function update(dt) {
     if (game.stow) updateStow(dt);
   } else if (game.state === "leaving") {
     updateLeave(dt);
+  } else if (game.state === "arriving") {
+    updateArrive(dt);
   } else if (game.state === "village") {
     updateVillage(dt);
   } else if (game.state === "shop") {
@@ -2819,6 +2822,200 @@ function computeWalkPose(offsetX, phase, facingLeft) {
   game.rigPose = pose;
   game.rigMatrices = built.matrices;
   game.rigTip = built.tipScreen;
+}
+
+// Возвращение из деревни на озеро: входит слева с ведром в руке и удочкой за спиной,
+// ставит ведро на место у пирса, снимает удочку со спины и доходит до места ловли.
+const ARRIVE_START_X = C.fishing.introStartX;
+const ARRIVE_BUCKET_X = -84.5; // там же, где рыбак берёт ведро при уходе (STOW_TO_BUCKET_X)
+const ARRIVE_WALK_SPEED = 105;
+
+function updateArrive(dt) {
+  const ar = game.arrive;
+  if (!ar) return;
+  const setPose = (pose) => {
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    return built;
+  };
+
+  if (ar.phase === "walkIn") {
+    if (dt > 0) {
+      if (!rigReady()) return;
+      ar.offsetX = Math.min(ARRIVE_BUCKET_X, ar.offsetX + ARRIVE_WALK_SPEED * dt);
+      ar.phaseW += dt * 9.4;
+      ar.t += dt;
+      if (ar.offsetX >= ARRIVE_BUCKET_X - 0.001) {
+        ar.offsetX = ARRIVE_BUCKET_X;
+        ar.phase = "turnToBucket";
+        ar.t = 0;
+      }
+    }
+    if (ar.phase === "walkIn") {
+      const swing = Math.sin(ar.phaseW);
+      const settle = Math.min(1, Math.abs(ar.offsetX - ARRIVE_BUCKET_X) / 22);
+      const amp = 0.3 + 0.7 * settle;
+      const pose = {
+        offsetX: ar.offsetX,
+        facingLeft: false,
+        hipDrop: 0.9 * Math.abs(Math.cos(ar.phaseW)) * amp + 0.6,
+        lean0: 2.4,
+        bend1: 0.8,
+        bend2: 0.4,
+        headTilt: 0,
+        armR: swing * 9 * amp,
+        elbowR: -8,
+        armL: -4 + swing * 4,
+        elbowL: -10,
+        rod: ROD_BACK_DEG,
+        rodBackAngle: ROD_BACK_DEG,
+        rodOnBack: 1,
+        phase: ar.phaseW,
+        stepAmp: amp
+      };
+      const built = setPose(pose);
+      ar.handPoint = rigLeftHandPoint(pose, built.matrices);
+      ar.bucketSwing = swing * 0.06;
+    }
+    return;
+  }
+
+  if (ar.phase === "turnToBucket") {
+    const dur = 0.24;
+    const p = Math.min(1, ar.t / dur);
+    ar.t += dt;
+    const e = easeInOutQuad(p);
+    const pose = {
+      offsetX: ARRIVE_BUCKET_X,
+      facingLeft: true,
+      faceScaleX: 1 - 2 * e,
+      hipDrop: 0.6,
+      lean0: 2.4,
+      bend1: 0.8,
+      bend2: 0.4,
+      headTilt: 0,
+      armR: 4,
+      elbowR: -10,
+      armL: -10,
+      elbowL: -14,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
+      phase: 0,
+      stepAmp: 0.04
+    };
+    const built = setPose(pose);
+    ar.handPoint = rigLeftHandPoint(pose, built.matrices);
+    ar.bucketSwing = 0;
+    if (p >= 1) {
+      ar.phase = "putBucket";
+      ar.t = 0;
+    }
+    return;
+  }
+
+  if (ar.phase === "putBucket") {
+    // Наклоняется и ставит ведро на настил в ту же точку, откуда брал его при уходе
+    const dur = 1.15;
+    const p = Math.min(1, ar.t / dur);
+    ar.t += dt;
+    const T1 = 0.45, T2 = 0.62;
+    let bend;
+    if (p < T1) bend = easeInOutQuad(p / T1);
+    else if (p < T2) bend = 1;
+    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+    bend = Math.max(0, Math.min(1, bend));
+    const pose = {
+      offsetX: ARRIVE_BUCKET_X,
+      facingLeft: true,
+      hipDrop: 0.8 + 37.2 * bend,
+      lean0: 2 + 57 * bend,
+      bend1: 1 + 11 * bend,
+      bend2: 0.5 + 5.5 * bend,
+      headTilt: 4 * bend,
+      armR: 12 + 10 * bend,
+      elbowR: -10,
+      armL: -4 - 14 * bend,
+      elbowL: -10 - 20 * bend,
+      rod: ROD_BACK_DEG,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: 1,
+      phase: 0,
+      stepAmp: 0.05
+    };
+    const built = setPose(pose);
+    if (game.bucketTaken) {
+      const hand = rigLeftHandPoint(pose, built.matrices);
+      // в глубоком наклоне ведро в руке совпадает с местом на настиле — без скачка при постановке
+      ar.handPoint = { x: hand.x - 5 * bend, y: hand.y - 26 * bend };
+      ar.bucketSwing = 0;
+    }
+    if (p >= T1 && !ar.bucketPlaced) {
+      ar.bucketPlaced = true;
+      game.bucketTaken = false;
+      ar.handPoint = null;
+    }
+    if (p >= 1) {
+      ar.phase = "takeRod";
+      ar.t = 0;
+    }
+    return;
+  }
+
+  if (ar.phase === "takeRod") {
+    // Разворачивается вправо и снимает удочку со спины в правую руку
+    const dur = 0.5;
+    const pRev = 1 - Math.min(1, ar.t / dur);
+    ar.t += dt;
+    const e = easeInOutQuad(pRev);
+    const sling = easeInOutQuad(Math.max(0, Math.min(1, (pRev - 0.4) / 0.6)));
+    const lift = Math.sin(Math.PI * pRev) * e;
+    const pose = {
+      offsetX: ARRIVE_BUCKET_X,
+      facingLeft: true,
+      faceScaleX: Math.cos(Math.PI * pRev),
+      hipDrop: 0.8 * e,
+      lean0: 2 * e,
+      bend1: 1 * e,
+      bend2: 0.5 * e,
+      headTilt: 0,
+      armR: 12 * e - 34 * lift,
+      elbowR: -10 * e - 26 * lift,
+      armL: -4 * e,
+      elbowL: -10 * e,
+      rod: 3 + (ROD_BACK_DEG - 3) * e,
+      rodBackAngle: ROD_BACK_DEG,
+      rodOnBack: sling,
+      phase: 0,
+      stepAmp: 0.05
+    };
+    setPose(pose);
+    if (pRev <= 0) {
+      ar.phase = "walkToStand";
+      ar.t = 0;
+      ar.phaseW = 0;
+      ar.offsetX = ARRIVE_BUCKET_X;
+    }
+    return;
+  }
+
+  if (ar.phase === "walkToStand") {
+    // Доходит с удочкой в руке до обычного места ловли
+    if (dt > 0) {
+      ar.phaseW += dt * 9.4;
+      ar.offsetX = Math.min(0, ar.offsetX + ARRIVE_WALK_SPEED * dt);
+    }
+    computeWalkPose(ar.offsetX, ar.phaseW, false);
+    if (ar.offsetX >= -0.001) {
+      game.arrive = null;
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
+      setState("idle");
+    }
+  }
 }
 
 // Старт игры: рыбак шагает по пирсу из-за левого края экрана на своё место
@@ -3429,7 +3626,7 @@ function updateLeave(dt) {
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
     const hand = rigLeftHandPoint(pose, built.matrices);
-    lv.handPoint = hand;
+    lv.handPoint = { x: hand.x - 5 * bend, y: hand.y - 26 * bend };
     if (p >= T1 && !lv.bucketTaken) {
       lv.bucketTaken = true;
       game.bucketTaken = true;
@@ -3669,10 +3866,14 @@ function returnToPierFromVillage() {
   game.hangingFish = null;
   game.bobber = null;
   game.returnWalk = null;
+  game.reaction = null;
+  game.leave = null;
+  game.intro = null;
+  game.bait = null;
   game.rigPose = null;
   game.rigMatrices = null;
   game.rigTip = null;
-  game.bucketTaken = false;
+  game.bucketTaken = true; // возвращается с ведром в руке
   game.bucketSplash = 0;
   game.cabinetOpen = 0;
   game.standX = 0;
@@ -3684,7 +3885,17 @@ function returnToPierFromVillage() {
   game.shopDoorHover = false;
   game.hoverItem = -1;
   game.hoverBait = false;
-  setState("idle");
+  game.arrive = {
+    phase: "walkIn",
+    t: 0,
+    offsetX: ARRIVE_START_X,
+    phaseW: 0,
+    handPoint: null,
+    bucketSwing: 0,
+    bucketPlaced: false
+  };
+  setState("arriving");
+  updateArrive(0);
 }
 
 // Экранные прямоугольники табличек указателя
@@ -8190,10 +8401,10 @@ function fishermanScreenX() {
     if (!game.shop || !game.rigPose) return null;
     return f.x + game.shop.offsetX * f.scale;
   }
-  if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving" || game.state === "bait") && game.rigPose) {
+  if ((game.state === "reel" || game.state === "intro" || game.state === "arriving" || game.state === "result" || game.state === "bucket" || game.state === "leaving" || game.state === "bait") && game.rigPose) {
     return f.x + game.rigPose.offsetX * f.scale;
   }
-  if (game.state === "intro" && !game.rigPose) return null;
+  if ((game.state === "intro" || game.state === "arriving") && !game.rigPose) return null;
   return f.x + (game.standX || 0);
 }
 
@@ -9225,6 +9436,9 @@ function drawCarriedBucket() {
   } else if (game.scene === "shop" && game.shop && game.shop.bucketHand) {
     h = game.shop.bucketHand;
     swing = game.shop.bucketSwing || 0;
+  } else if (game.scene === "fishing" && game.arrive && game.arrive.handPoint) {
+    h = game.arrive.handPoint;
+    swing = game.arrive.bucketSwing || 0;
   }
   if (!h) return;
   ctx.save();
@@ -9389,6 +9603,14 @@ function drawHud() {
   else if (game.state === "waiting") hint = "Ждём поклёвку…";
   else if (game.state === "biting") hint = "КЛЮЁТ! ПРОБЕЛ или КЛИК — подсекай!";
   else if (game.state === "result") hint = "";
+  else if (game.state === "arriving") {
+    const ar = game.arrive;
+    if (ar) {
+      if (ar.phase === "walkIn" || ar.phase === "walkToStand") hint = "Возвращается на озеро, на причал…";
+      else if (ar.phase === "turnToBucket" || ar.phase === "putBucket") hint = "Ставит ведро на место…";
+      else if (ar.phase === "takeRod") hint = "Снимает удочку со спины…";
+    }
+  }
   else if (game.state === "bait") {
     const b = game.bait;
     if (b) {
@@ -9481,10 +9703,10 @@ function render() {
 
   if (game.state === "village" || game.state === "shop") {
     if (rigReady() && game.rigPose && game.rigMatrices) drawRigFisherman();
-  } else if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving" || game.state === "bait") && rigReady() && game.rigPose && game.rigMatrices) {
+  } else if ((game.state === "reel" || game.state === "intro" || game.state === "arriving" || game.state === "result" || game.state === "bucket" || game.state === "leaving" || game.state === "bait") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
     drawLineAndBobber();
-  } else if (game.state === "intro") {
+  } else if (game.state === "intro" || game.state === "arriving") {
     // ждём загрузки частей рига — рыбака ещё нет на экране
   } else if (game.state === "away") {
     // рыбак ушёл в город вместе с удочкой и ведром
