@@ -513,7 +513,8 @@ function update(dt) {
           fishScale: 1,
           fishAlpha: 1,
           dropStart: false,
-          splashDone: false
+          splashDone: false,
+          rodDown: false
         };
       } else {
         game.hangingFish = null;
@@ -661,6 +662,12 @@ function buildRig(pose) {
   const legR = makeLeg(RIG.bootX + pose.offsetX + stride, liftR, -8 * (liftR / 4.5));
   const legL = makeLeg(RIG.bootX + pose.offsetX - stride, liftL, -8 * (liftL / 4.5));
 
+  let tipScreen = fullToScreen(tipFull);
+  if (pose.facingLeft) {
+    const centerX = C.fisherman.x + pose.offsetX * C.fisherman.scale;
+    tipScreen = { x: 2 * centerX - tipScreen.x, y: tipScreen.y };
+  }
+
   return {
     matrices: {
       backLow, backMid, backTop, head,
@@ -669,18 +676,19 @@ function buildRig(pose) {
       thighL: legL.thigh, shinL: legL.shin, bootL: legL.boot
     },
     tipFull,
-    tipScreen: fullToScreen(tipFull)
+    tipScreen
   };
 }
 
 // Поза шагающего рига (ходьба по пирсу): у места шаг плавно затихает
-function computeWalkPose(offsetX, phase) {
+function computeWalkPose(offsetX, phase, facingLeft) {
   const remaining = Math.abs(offsetX);
   const settle = Math.min(1, remaining / 26);
   const amp = 0.15 + 0.85 * settle;
   const swing = Math.sin(phase);
   const pose = {
     offsetX,
+    facingLeft: !!facingLeft,
     hipDrop: 0.9 * Math.abs(Math.cos(phase)) * amp,
     lean0: 3 * settle,
     bend1: 1 * settle,
@@ -718,7 +726,7 @@ function updateIntro(dt) {
       return;
     }
   }
-  computeWalkPose(it.offsetX, it.phase);
+  computeWalkPose(it.offsetX, it.phase, false);
 }
 
 // Возврат на исходное место после поимки/схода: тот же шаг, только назад к нулю
@@ -746,7 +754,7 @@ function updateReturnWalk(dt) {
       return false;
     }
   }
-  computeWalkPose(rw.offsetX, rw.phase);
+  computeWalkPose(rw.offsetX, rw.phase, rw.offsetX > 0);
   return true;
 }
 
@@ -758,9 +766,14 @@ function bucketMouthPoint() {
   return { x: 116, y: deckTop + 3 - 36 + 2 };
 }
 
-function rigHandPoint(matrices) {
+function rigHandPoint(pose, matrices) {
   const p = mApply(matrices.rLower, RIG.grip.x, RIG.grip.y);
-  return fullToScreen(p);
+  const sp = fullToScreen(p);
+  if (pose && pose.facingLeft) {
+    const centerX = C.fisherman.x + pose.offsetX * C.fisherman.scale;
+    sp.x = 2 * centerX - sp.x;
+  }
+  return sp;
 }
 
 function updateStow(dt) {
@@ -774,6 +787,7 @@ function updateStow(dt) {
     const reach = Math.min(1, p / 0.45);
     const pose = {
       offsetX: 0,
+      facingLeft: false,
       hipDrop: 1.4 * reach,
       lean0: 3 * reach,
       bend1: 1.2 * reach,
@@ -791,7 +805,7 @@ function updateStow(dt) {
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(built.matrices);
+    const hand = rigHandPoint(pose, built.matrices);
     if (!st.taken && p >= 0.5) {
       st.taken = true;
       const tip = built.tipScreen;
@@ -805,6 +819,44 @@ function updateStow(dt) {
       st.fishY += (hand.y + 16 - st.fishY) * k;
       st.fishRot += (0.08 - st.fishRot) * k;
     }
+    if (p >= 1) {
+      st.phase = "putRod";
+      st.t = 0;
+    }
+  } else if (st.phase === "putRod") {
+    // кладёт удочку на настил справа от себя
+    const dur = 0.7;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    if (p >= 0.52) st.rodDown = true;
+    const bendIn = Math.min(1, p / 0.45);
+    const straighten = p > 0.55 ? Math.min(1, (p - 0.55) / 0.45) : 0;
+    const bend = bendIn * (1 - straighten);
+    const pose = {
+      offsetX: 0,
+      facingLeft: false,
+      hipDrop: 1.5 + 4.2 * bend,
+      lean0: 4 + 16 * bend,
+      bend1: 2 * bend,
+      bend2: 1.2 * bend,
+      headTilt: 2.5 * bend,
+      armR: 12 * bend,
+      elbowR: -18 * bend,
+      armL: 9 * bend,
+      elbowL: -14 * bend,
+      rod: 3 + 42 * bend,
+      phase: 0,
+      stepAmp: 0.08
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    const hand = rigHandPoint(pose, built.matrices);
+    const k = 1 - Math.exp(-dt * 14);
+    st.fishX += (hand.x + 10 - st.fishX) * k;
+    st.fishY += (hand.y + 14 - st.fishY) * k;
+    st.fishRot += (0.06 - st.fishRot) * k;
     if (p >= 1) {
       st.phase = "walk";
       st.t = 0;
@@ -822,19 +874,19 @@ function updateStow(dt) {
     const amp = 0.3 + 0.7 * settle;
     st.phaseW += dt * 9.2;
     st.stepAmp = amp;
-    const swing = Math.sin(st.phaseW);
     const pose = {
       offsetX: st.offsetX,
+      facingLeft: true, // повернулся лицом к ведру и идёт влево
       hipDrop: 0.9 * Math.abs(Math.cos(st.phaseW)) * amp + 0.8,
       lean0: 2.2 + 2 * settle,
       bend1: 0.8,
       bend2: 0.4,
       headTilt: 0,
-      armR: -20,
+      armR: -22,
       elbowR: -30,
       armL: -16,
       elbowL: -24,
-      rod: -5 + swing * 1.4 * amp,
+      rod: 0,
       phase: st.phaseW,
       stepAmp: amp
     };
@@ -842,11 +894,11 @@ function updateStow(dt) {
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(built.matrices);
+    const hand = rigHandPoint(pose, built.matrices);
     const k = 1 - Math.exp(-dt * 16);
-    st.fishX += (hand.x + 8 - st.fishX) * k;
+    st.fishX += (hand.x + 4 - st.fishX) * k;
     st.fishY += (hand.y + 14 + Math.sin(st.phaseW) * 1.5 - st.fishY) * k;
-    st.fishRot += (-0.08 + Math.sin(st.phaseW) * 0.05 - st.fishRot) * k;
+    st.fishRot += (-0.06 + Math.sin(st.phaseW) * 0.05 - st.fishRot) * k;
     if (remaining < 0.4) {
       st.phase = "drop";
       st.t = 0;
@@ -864,16 +916,17 @@ function updateStow(dt) {
     const bend = bendIn * (1 - straighten);
     const pose = {
       offsetX: st.offsetX,
-      hipDrop: 1.5 + 4.8 * bend,
-      lean0: -4 - 20 * bend,
-      bend1: -2.5 * bend,
-      bend2: -1.5 * bend,
-      headTilt: -4 * bend,
-      armR: 26 + 26 * bend,
-      elbowR: 8 + 18 * bend,
-      armL: 20 + 22 * bend,
-      elbowL: 6 + 14 * bend,
-      rod: -6 + 10 * bend,
+      facingLeft: true, // повёрнут к ведру и наклоняется вперёд (влево)
+      hipDrop: 1.8 + 8 * bend,
+      lean0: 3 + 30 * bend,
+      bend1: 3 * bend,
+      bend2: 1.8 * bend,
+      headTilt: 2.5 * bend,
+      armR: -10 - 10 * bend,
+      elbowR: -8 - 10 * bend,
+      armL: -6 - 10 * bend,
+      elbowL: -6 - 8 * bend,
+      rod: 0,
       phase: 0,
       stepAmp: 0.1
     };
@@ -881,13 +934,13 @@ function updateStow(dt) {
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
-    const hand = rigHandPoint(built.matrices);
+    const hand = rigHandPoint(pose, built.matrices);
     const bp = bucketMouthPoint();
     if (p < 0.28) {
       const k = 1 - Math.exp(-dt * 16);
-      st.fishX += (hand.x + 6 - st.fishX) * k;
+      st.fishX += (hand.x + 4 - st.fishX) * k;
       st.fishY += (hand.y + 12 - st.fishY) * k;
-      st.fishRot += (-0.15 - st.fishRot) * k;
+      st.fishRot += (-0.12 - st.fishRot) * k;
       st.dropFromX = st.fishX;
       st.dropFromY = st.fishY;
     } else if (p < 0.62) {
@@ -900,7 +953,7 @@ function updateStow(dt) {
       const arc = Math.sin(q * Math.PI);
       st.fishX = st.dropFromX + (bp.x - st.dropFromX) * q;
       st.fishY = st.dropFromY + (bp.y - st.dropFromY) * q - arc * 20;
-      st.fishRot = -0.15 - q * 0.7;
+      st.fishRot = -0.12 - q * 0.7;
       st.fishScale = 1 - q * 0.35;
       st.fishAlpha = 1 - Math.max(0, q - 0.75) * 4;
     } else {
@@ -928,6 +981,7 @@ function updateStow(dt) {
     const swing = Math.sin(st.phaseW);
     const pose = {
       offsetX: st.offsetX,
+      facingLeft: false, // возвращается вправо, спиной к ведру — лицом по ходу
       hipDrop: 0.9 * Math.abs(Math.cos(st.phaseW)) * amp,
       lean0: 3 * settle,
       bend1: 1 * settle,
@@ -937,7 +991,7 @@ function updateStow(dt) {
       elbowR: 0,
       armL: 0,
       elbowL: 0,
-      rod: -3 * settle + swing * 1.5 * amp,
+      rod: 0,
       phase: st.phaseW,
       stepAmp: amp
     };
@@ -947,6 +1001,40 @@ function updateStow(dt) {
     game.rigTip = built.tipScreen;
     if (remaining < 0.3) {
       st.offsetX = 0;
+      st.phase = "pickRod";
+      st.t = 0;
+    }
+  } else if (st.phase === "pickRod") {
+    // наклоняется и поднимает удочку с настила
+    const dur = 0.85;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    if (p >= 0.55) st.rodDown = false;
+    const bendIn = Math.min(1, p / 0.45);
+    const straighten = p > 0.55 ? Math.min(1, (p - 0.55) / 0.45) : 0;
+    const bend = bendIn * (1 - straighten);
+    const pose = {
+      offsetX: 0,
+      facingLeft: false,
+      hipDrop: 1.5 + 4.4 * bend,
+      lean0: 4 + 17 * bend,
+      bend1: 2 * bend,
+      bend2: 1.2 * bend,
+      headTilt: 2.5 * bend,
+      armR: 12 * bend,
+      elbowR: -18 * bend,
+      armL: 9 * bend,
+      elbowL: -14 * bend,
+      rod: 3 + 40 * bend,
+      phase: 0,
+      stepAmp: 0.08
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (p >= 1) {
+      st.rodDown = false;
       game.stow = null;
       game.hangingFish = null;
       game.rigPose = null;
@@ -3361,16 +3449,26 @@ function drawBobber() {
   }
 }
 
-function drawRigPart(matrix, key) {
-  const img = rigImgs[key], part = C.fisherman.rigParts[key];
-  if (!img || !img.naturalWidth || !part) return;
+// Базовое преобразование рига на экран; при facingLeft отражает его вокруг центра персонажа
+function applyRigScreenBase(g) {
   const f = C.fisherman, s = f.scale;
   const dx = f.x - f.fullSheet.anchorX * s;
   const dy = f.bottomY - f.fullSheet.anchorY * s;
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  if (game.rigPose && game.rigPose.facingLeft) {
+    const centerX = f.x + game.rigPose.offsetX * s;
+    g.translate(centerX * 2, 0);
+    g.scale(-1, 1);
+  }
+  g.translate(dx + 96 * s, dy + 56 * s);
+  g.scale(s, s);
+}
+
+function drawRigPart(matrix, key) {
+  const img = rigImgs[key], part = C.fisherman.rigParts[key];
+  if (!img || !img.naturalWidth || !part) return;
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.translate(dx + 96 * s, dy + 56 * s);
-  ctx.scale(s, s);
+  applyRigScreenBase(ctx);
   ctx.transform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(img, part.x, part.y, part.w, part.h);
@@ -3378,13 +3476,8 @@ function drawRigPart(matrix, key) {
 }
 
 function drawRigJoint(matrix, x, y, radius) {
-  const f = C.fisherman, s = f.scale;
-  const dx = f.x - f.fullSheet.anchorX * s;
-  const dy = f.bottomY - f.fullSheet.anchorY * s;
   ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.translate(dx + 96 * s, dy + 56 * s);
-  ctx.scale(s, s);
+  applyRigScreenBase(ctx);
   ctx.transform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
   ctx.fillStyle = "#000000";
   ctx.beginPath();
@@ -3417,8 +3510,27 @@ function drawRigFisherman() {
   drawRigJoint(M.backTop, RIG.shoulderR.x, RIG.shoulderR.y, 4.5);
   drawRigJoint(M.lUpper, RIG.elbowL.x, RIG.elbowL.y, 4);
   drawRigJoint(M.rUpper, RIG.elbowR.x, RIG.elbowR.y, 4.5);
-  drawRigPart(M.rod, "rod");
+  if (!(game.stow && game.stow.rodDown)) drawRigPart(M.rod, "rod");
   return true;
+}
+
+// Удочка, лежащая на настиле, пока рыбак убирает рыбу в ведро
+const LYING_ROD = { x: 392, y: 605, rot: -2.26 };
+
+function drawLyingRod() {
+  if (!game.stow || !game.stow.rodDown) return;
+  const img = rigImgs.rod, part = C.fisherman.rigParts.rod;
+  if (!img || !img.naturalWidth || !part) return;
+  const f = C.fisherman, s = f.scale;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(LYING_ROD.x, LYING_ROD.y);
+  ctx.rotate(LYING_ROD.rot);
+  ctx.scale(s, s);
+  ctx.translate(-RIG.grip.x, -RIG.grip.y);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, part.x, part.y, part.w, part.h);
+  ctx.restore();
 }
 
 // Иконка рыбки: assets/fish.png, а если файла ещё нет — нарисованная заглушка
@@ -4023,6 +4135,7 @@ function render() {
   drawBonuses();
   drawPier();
   drawFishermanShadow();
+  drawLyingRod();
 
   if ((game.state === "reel" || game.state === "intro" || game.state === "result") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
