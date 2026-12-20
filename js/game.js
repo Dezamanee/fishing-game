@@ -149,7 +149,8 @@ fishermanImg.src = C.fisherman.src;
 
 // ---------- СОСТОЯНИЕ ИГРЫ ----------
 const game = {
-  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket | leaving | away
+  state: "intro",       // intro | idle | casting | waiting | biting | missed | reel | result | bucket | leaving | away | village
+  scene: "fishing",     // fishing | village
   time: 0,              // общее время для анимаций
   stateTime: 0,         // время в текущем состоянии
   bobber: null,         // { x, y, startX, startY, targetX, targetY }
@@ -168,6 +169,8 @@ const game = {
   cityHover: false,     // курсор наведён на значок города
   citySlide: 0,         // 0..1 — выдвижение вкладки города из левого края
   leave: null,          // анимация ухода в город { phase, t, offsetX, ... }
+  village: null,        // сцена деревни: { phase: enter|idle|leave|after, offsetX, phaseW, handPoint, bucketSwing }
+  signHover: false,     // курсор на указателе «МАГАЗИН»
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -685,6 +688,340 @@ function drawCityTab() {
   ctx.restore();
 }
 
+// ---------- ОТРИСОВКА ДЕРЕВНИ: ГЛАВНАЯ УЛИЦА ----------
+function drawVillageFence(x1, x2, y) {
+  ctx.save();
+  const top = y - 24;
+  ctx.strokeStyle = "#8a6a45";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x1, y - 15);
+  ctx.lineTo(x2, y - 15);
+  ctx.moveTo(x1, y - 6);
+  ctx.lineTo(x2, y - 6);
+  ctx.stroke();
+  for (let x = x1 + 4; x <= x2; x += 15) {
+    const pg = ctx.createLinearGradient(x - 4, 0, x + 4, 0);
+    pg.addColorStop(0, "#9a7a52");
+    pg.addColorStop(0.55, "#d6be97");
+    pg.addColorStop(1, "#8f6c45");
+    ctx.fillStyle = pg;
+    ctx.beginPath();
+    ctx.moveTo(x - 4, y);
+    ctx.lineTo(x - 4, top + 3);
+    ctx.lineTo(x, top);
+    ctx.lineTo(x + 4, top + 3);
+    ctx.lineTo(x + 4, y);
+    ctx.closePath();
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawVillageSign() {
+  const r = shopSignRect();
+  const poleX = 910, baseY = 616, topY = 342;
+  // тень от столба
+  ctx.fillStyle = "rgba(20, 30, 18, 0.28)";
+  ctx.beginPath();
+  ctx.ellipse(poleX - 16, baseY + 2, 40, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // столб
+  const pg = ctx.createLinearGradient(poleX - 7, 0, poleX + 7, 0);
+  pg.addColorStop(0, "#4f341d");
+  pg.addColorStop(0.4, "#8f6035");
+  pg.addColorStop(0.72, "#c18a4f");
+  pg.addColorStop(1, "#60401f");
+  ctx.fillStyle = pg;
+  roundRect(poleX - 6, topY, 12, baseY - topY, 4);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(60, 38, 18, 0.4)";
+  ctx.lineWidth = 1;
+  for (const gx of [-2, 2]) {
+    ctx.beginPath();
+    ctx.moveTo(poleX + gx, topY + 8);
+    ctx.lineTo(poleX + gx, baseY - 6);
+    ctx.stroke();
+  }
+  // травка и камешек у основания
+  ctx.fillStyle = "rgba(70, 100, 55, 0.8)";
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(poleX + i * 5, baseY + 1);
+    ctx.quadraticCurveTo(poleX + i * 5 - 2, baseY - 7, poleX + i * 5 + 1, baseY - 13 - Math.abs(i));
+    ctx.lineTo(poleX + i * 5 + 3, baseY + 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+  // навершие столба
+  ctx.fillStyle = "#4a2f18";
+  ctx.beginPath();
+  ctx.arc(poleX, topY - 4, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#c89557";
+  ctx.beginPath();
+  ctx.arc(poleX - 2, topY - 6, 4, 0, Math.PI * 2);
+  ctx.fill();
+
+  // доска-стрелка «МАГАЗИН»
+  const x = r.x, y = r.y, w = r.w, h = r.h, tip = r.tip;
+  const hover = game.signHover && game.village && game.village.phase === "idle";
+  ctx.save();
+  if (hover) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.95)";
+    ctx.shadowBlur = 20;
+  }
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + w, y);
+  ctx.lineTo(x + w + tip, y + h / 2);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.closePath();
+  const bg = ctx.createLinearGradient(0, y, 0, y + h);
+  bg.addColorStop(0, "#f3d9a4");
+  bg.addColorStop(0.5, "#e1bf80");
+  bg.addColorStop(1, "#bd935a");
+  ctx.fillStyle = bg;
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = hover ? 5 : 4;
+  ctx.strokeStyle = hover ? "#ffe08a" : "#5a381d";
+  ctx.stroke();
+  // прожилки и гвозди
+  ctx.strokeStyle = "rgba(90, 56, 29, 0.28)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(x + 8, y + 10); ctx.lineTo(x + w - 8, y + 10);
+  ctx.moveTo(x + 6, y + h - 10); ctx.lineTo(x + w - 8, y + h - 10);
+  ctx.stroke();
+  for (const nx of [x + 15, x + w - 15]) {
+    ctx.fillStyle = "#52341b";
+    ctx.beginPath();
+    ctx.arc(nx, y + h / 2, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // надпись
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 34px Segoe UI, Arial";
+  if (hover) {
+    ctx.fillStyle = "rgba(255, 245, 205, 0.7)";
+    ctx.fillText("МАГАЗИН", x + w / 2 + 2, y + h / 2 + 2);
+  }
+  ctx.fillStyle = "#3a2212";
+  ctx.fillText("МАГАЗИН", x + w / 2, y + h / 2);
+  // засечки-стрелка
+  ctx.strokeStyle = "rgba(90, 56, 29, 0.5)";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(x + w + 8, y + h / 2);
+  ctx.lineTo(x + w + tip - 8, y + h / 2);
+  ctx.stroke();
+  ctx.textBaseline = "alphabetic";
+  ctx.restore();
+}
+
+function drawVillageScene() {
+  // небо
+  const sky = ctx.createLinearGradient(0, 0, 0, 640);
+  sky.addColorStop(0, "#78b9e6");
+  sky.addColorStop(0.62, "#bfe1f4");
+  sky.addColorStop(1, "#eef5e6");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, W, H);
+  // солнце
+  ctx.fillStyle = "rgba(255, 244, 190, 0.22)";
+  ctx.beginPath();
+  ctx.arc(1082, 98, 72, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255, 244, 190, 0.92)";
+  ctx.beginPath();
+  ctx.arc(1082, 98, 44, 0, Math.PI * 2);
+  ctx.fill();
+  drawClouds();
+
+  // дальние холмы
+  const far = ctx.createLinearGradient(0, 340, 0, 560);
+  far.addColorStop(0, "rgba(178, 206, 218, 0.86)");
+  far.addColorStop(0.6, "rgba(142, 176, 164, 0.9)");
+  far.addColorStop(1, "rgba(120, 154, 120, 0.92)");
+  ctx.fillStyle = far;
+  ctx.beginPath();
+  ctx.moveTo(0, 565);
+  ctx.lineTo(0, 440);
+  ctx.quadraticCurveTo(160, 352, 350, 410);
+  ctx.quadraticCurveTo(540, 466, 720, 392);
+  ctx.quadraticCurveTo(900, 332, 1080, 420);
+  ctx.quadraticCurveTo(1190, 466, 1280, 410);
+  ctx.lineTo(W, 565);
+  ctx.closePath();
+  ctx.fill();
+  // средние холмы
+  ctx.fillStyle = "#709468";
+  ctx.beginPath();
+  ctx.moveTo(0, 575);
+  ctx.lineTo(0, 480);
+  ctx.quadraticCurveTo(220, 424, 450, 486);
+  ctx.quadraticCurveTo(650, 530, 860, 466);
+  ctx.quadraticCurveTo(1040, 416, 1280, 482);
+  ctx.lineTo(W, 575);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(206, 226, 160, 0.22)";
+  ctx.beginPath();
+  ctx.ellipse(1020, 500, 210, 24, -0.06, 0, Math.PI * 2);
+  ctx.fill();
+  // дальние деревья на гребне
+  for (let i = 0; i < 34; i++) {
+    const x = 10 + i * (W - 20) / 33 + (bgHash(i + 4) - 0.5) * 14;
+    const h = 18 + bgHash(i * 2.3 + 7) * 22;
+    const base = 506 + bgHash(i + 13) * 10;
+    if (bgHash(i * 1.7) > 0.4) drawFarPine(ctx, x, base, h, "#3b5c4c", "#547a60");
+    else {
+      ctx.fillStyle = "#4a6e55";
+      ctx.beginPath();
+      ctx.ellipse(x, base - h * 0.55, h * 0.36, h * 0.44, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // трава / лужайка вдоль улицы
+  const lawn = ctx.createLinearGradient(0, 512, 0, 650);
+  lawn.addColorStop(0, "#85a66d");
+  lawn.addColorStop(0.55, "#71955d");
+  lawn.addColorStop(1, "#5f8550");
+  ctx.fillStyle = lawn;
+  ctx.fillRect(0, 512, W, H - 512);
+  // светлые пятна травы
+  ctx.fillStyle = "rgba(196, 220, 146, 0.2)";
+  for (const [ex, ey, rx, ry] of [[170, 545, 140, 16], [520, 552, 190, 18], [930, 540, 170, 16], [1210, 555, 130, 14]]) {
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // деревья за домами
+  drawSpruce(ctx, 24, 578, 118);
+  drawOak(ctx, 228, 578, 94, 0.35, false);
+  drawBirch(ctx, 412, 578, 88, 0.55);
+  drawSpruce(ctx, 632, 578, 104);
+  drawOak(ctx, 946, 578, 88, 0.62, false);
+  drawSpruce(ctx, 1196, 578, 112);
+  drawBirch(ctx, 1262, 578, 84, 0.72);
+
+  // дома вдоль главной улицы
+  const houses = [
+    { x: 50, y: 574, w: 152, h: 82, wall: "#d2b18a", roof: "#8a4b36" },
+    { x: 255, y: 574, w: 124, h: 68, wall: "#c7a078", roof: "#6b4d3a" },
+    { x: 447, y: 576, w: 168, h: 90, wall: "#d9bd94", roof: "#7c3e30" },
+    { x: 760, y: 574, w: 150, h: 82, wall: "#cdb089", roof: "#8a4b36" },
+    { x: 1000, y: 576, w: 178, h: 92, wall: "#d2b18a", roof: "#7c3e30" }
+  ];
+  for (const hs of houses) drawHouse(ctx, hs);
+  // церковь в глубине улицы
+  ctx.save();
+  ctx.translate(672, 574);
+  ctx.scale(1.75, 1.75);
+  drawChurch(ctx, 0, 0);
+  ctx.restore();
+
+  // заборчики вдоль дворов
+  drawVillageFence(34, 192, 584);
+  drawVillageFence(246, 372, 584);
+  drawVillageFence(452, 606, 585);
+  drawVillageFence(764, 902, 584);
+  drawVillageFence(1006, 1172, 585);
+
+  // главная улица (дорога)
+  const roadTopL = 590, roadTopR = 584;
+  const road = ctx.createLinearGradient(0, 584, 0, H);
+  road.addColorStop(0, "#d7bc8b");
+  road.addColorStop(0.45, "#c4a374");
+  road.addColorStop(1, "#a9885a");
+  ctx.fillStyle = road;
+  ctx.beginPath();
+  ctx.moveTo(0, roadTopL);
+  ctx.lineTo(W, roadTopR);
+  ctx.lineTo(W, H);
+  ctx.lineTo(0, H);
+  ctx.closePath();
+  ctx.fill();
+  // кромка дороги
+  ctx.strokeStyle = "rgba(88, 66, 38, 0.35)";
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(0, roadTopL);
+  ctx.lineTo(W, roadTopR);
+  ctx.stroke();
+  // колеи и полосы дороги
+  ctx.strokeStyle = "rgba(105, 78, 46, 0.18)";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.moveTo(0, 642);
+  ctx.quadraticCurveTo(640, 630, 1280, 646);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(0, 690);
+  ctx.quadraticCurveTo(640, 678, 1280, 694);
+  ctx.stroke();
+  // камешки и пятна на дороге
+  for (let i = 0; i < 92; i++) {
+    const px = bgHash(i * 3.1 + 1) * W;
+    const py = 596 + bgHash(i * 5.7 + 2) * (H - 604);
+    const rx = 1.6 + bgHash(i * 2.3 + 3) * 3.6;
+    const ry = rx * (0.35 + bgHash(i + 8) * 0.25);
+    ctx.fillStyle = bgHash(i * 1.9 + 5) > 0.5
+      ? "rgba(108, 84, 52, 0.22)"
+      : "rgba(248, 232, 196, 0.28)";
+    ctx.beginPath();
+    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // травинки на обочине
+  for (let i = 0; i < 70; i++) {
+    const px = 6 + i * (W - 12) / 69 + (bgHash(i + 31) - 0.5) * 8;
+    const edgeY = roadTopL + (roadTopR - roadTopL) * (px / W);
+    const hh = 4 + bgHash(i * 2.7 + 4) * 7;
+    ctx.strokeStyle = bgHash(i + 7) > 0.5 ? "rgba(48, 82, 42, 0.75)" : "rgba(82, 120, 60, 0.75)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(px, edgeY + 1);
+    ctx.quadraticCurveTo(px + (bgHash(i * 3.3) - 0.5) * 4, edgeY - hh * 0.5, px + (bgHash(i * 4.1) - 0.5) * 6, edgeY - hh);
+    ctx.stroke();
+  }
+
+  // указатель «МАГАЗИН»
+  drawVillageSign();
+}
+
+function drawVillageHud() {
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 20, 30, 0.52)";
+  roundRect(24, 22, 292, 52, 14);
+  ctx.fill();
+  ctx.fillStyle = "#ffffff";
+  ctx.textAlign = "left";
+  ctx.font = "bold 20px Segoe UI, Arial";
+  ctx.fillText("Деревня — главная улица", 44, 55);
+
+  let hint = "";
+  if (game.village && game.village.phase === "idle") hint = "Нажми на указатель «МАГАЗИН»";
+  else if (game.village && game.village.phase === "leave") hint = "Идёт к магазину…";
+  else if (game.village && game.village.phase === "after") hint = "Он ушёл в магазин";
+  if (hint) {
+    ctx.textAlign = "center";
+    ctx.font = "20px Segoe UI, Arial";
+    const tw = ctx.measureText(hint).width;
+    ctx.fillStyle = "rgba(10, 20, 30, 0.5)";
+    roundRect(W / 2 - tw / 2 - 18, H - 56, tw + 36, 38, 10);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.fillText(hint, W / 2, H - 30);
+  }
+  ctx.restore();
+}
+
 // ---------- ОБНОВЛЕНИЕ ----------
 function update(dt) {
   game.time += dt;
@@ -833,6 +1170,8 @@ function update(dt) {
     if (game.stow) updateStow(dt);
   } else if (game.state === "leaving") {
     updateLeave(dt);
+  } else if (game.state === "village") {
+    updateVillage(dt);
   }
 
   if (game.bucketSplash > 0) {
@@ -851,7 +1190,7 @@ function update(dt) {
   if (Math.abs(game.cabinetOpen - cabTarget) < 0.004) game.cabinetOpen = cabTarget;
 
   // Вкладка города выдвигается при наведении
-  const cityTarget = (game.cityHover && game.state === "idle") ? 1 : 0;
+  const cityTarget = (game.scene === "fishing" && game.cityHover && game.state === "idle") ? 1 : 0;
   game.citySlide += (cityTarget - game.citySlide) * (1 - Math.exp(-dt * 10));
   if (Math.abs(game.citySlide - cityTarget) < 0.004) game.citySlide = cityTarget;
   updateLineBend(dt, prevBob);
@@ -1707,12 +2046,154 @@ function updateLeave(dt) {
     if (lv.offsetX <= target + 0.01) {
       game.bucketTaken = true;
       game.leave = null;
+      enterVillage();
+    }
+  }
+}
+
+// ---------- ДЕРЕВНЯ: ГЛАВНАЯ УЛИЦА ----------
+const VILLAGE_START_X = -300;  // появляется слева за кадром
+const VILLAGE_STAND_X = 70;    // остановка на главной улице
+const VILLAGE_EXIT_X = 570;    // уходит вправо за кадр
+const VILLAGE_SPEED = 130;     // скорость шага (полных px/с)
+
+function enterVillage() {
+  game.scene = "village";
+  game.cityHover = false;
+  game.hoverBucket = false;
+  game.signHover = false;
+  game.stow = null;
+  game.cabinetOpen = 0;
+  game.bucketSplash = 0;
+  game.bobber = null;
+  game.hangingFish = null;
+  game.returnWalk = null;
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
+  setState("village");
+  game.village = {
+    phase: "enter",
+    offsetX: VILLAGE_START_X,
+    phaseW: 0,
+    t: 0,
+    handPoint: null,
+    bucketSwing: 0
+  };
+  updateVillage(0);
+}
+
+function setVillageWalkPose(vl) {
+  const swing = Math.sin(vl.phaseW);
+  const pose = {
+    offsetX: vl.offsetX,
+    facingLeft: false,
+    hipDrop: 0.9 * Math.abs(Math.cos(vl.phaseW)) * 0.9 + 0.4,
+    lean0: 3,
+    bend1: 1,
+    bend2: 0.5,
+    headTilt: 0,
+    armR: -30,
+    elbowR: -25,
+    armL: -14 + swing * 4,
+    elbowL: -16,
+    rod: -90,
+    phase: vl.phaseW,
+    stepAmp: 0.9
+  };
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  vl.handPoint = rigLeftHandPoint(pose, built.matrices);
+  vl.bucketSwing = swing * 0.06;
+}
+
+function setVillageIdlePose(vl) {
+  const breath = Math.sin(vl.t * 1.8) * 0.6;
+  const pose = {
+    offsetX: vl.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + breath * 0.2,
+    lean0: 2,
+    bend1: 1,
+    bend2: 0.5,
+    headTilt: 0,
+    armR: -30,
+    elbowR: -25,
+    armL: -14,
+    elbowL: -16,
+    rod: -90,
+    phase: 0,
+    stepAmp: 0.03
+  };
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  vl.handPoint = rigLeftHandPoint(pose, built.matrices);
+  vl.bucketSwing = Math.sin(vl.t * 1.6) * 0.025;
+}
+
+function updateVillage(dt) {
+  const vl = game.village;
+  if (!vl) return;
+
+  if (vl.phase === "enter") {
+    if (dt > 0) {
+      vl.offsetX += VILLAGE_SPEED * dt;
+      vl.phaseW += dt * 9.4;
+      if (vl.offsetX >= VILLAGE_STAND_X) {
+        vl.offsetX = VILLAGE_STAND_X;
+        vl.phase = "idle";
+        vl.t = 0;
+      }
+    }
+    if (vl.phase === "enter") setVillageWalkPose(vl);
+    else setVillageIdlePose(vl);
+  } else if (vl.phase === "idle") {
+    vl.t += dt;
+    setVillageIdlePose(vl);
+  } else if (vl.phase === "leave") {
+    vl.t += dt;
+    vl.offsetX += VILLAGE_SPEED * dt;
+    vl.phaseW += dt * 9.4;
+    if (vl.offsetX >= VILLAGE_EXIT_X) {
+      vl.offsetX = VILLAGE_EXIT_X;
+      vl.phase = "after";
+      vl.handPoint = null;
       game.rigPose = null;
       game.rigMatrices = null;
       game.rigTip = null;
-      setState("away");
+      game.signHover = false;
+      return;
     }
+    setVillageWalkPose(vl);
+  } else if (vl.phase === "after") {
+    game.rigPose = null;
+    game.rigMatrices = null;
+    game.rigTip = null;
   }
+}
+
+function startVillageLeave() {
+  const vl = game.village;
+  if (game.state !== "village" || !vl || vl.phase !== "idle") return;
+  vl.phase = "leave";
+  vl.phaseW = 0;
+  vl.t = 0;
+  game.signHover = false;
+}
+
+// Точка попадания по табличке «МАГАЗИН»
+function shopSignRect() {
+  return { x: 798, y: 372, w: 204, h: 66, tip: 32 };
+}
+
+function pointInShopSign(pt) {
+  const r = shopSignRect();
+  return pt.x >= r.x - 10 && pt.x <= r.x + r.w + r.tip + 10 &&
+         pt.y >= r.y - 10 && pt.y <= r.y + r.h + 10;
 }
 
 // Геометрия мини-игры «рыбка в белой зоне» (панель в нижней части экрана)
@@ -4019,6 +4500,10 @@ function drawPier() {
 function fishermanScreenX() {
   const f = C.fisherman;
   if (game.state === "away") return null;
+  if (game.state === "village") {
+    if (!game.village || game.village.phase === "after" || !game.rigPose) return null;
+    return f.x + game.village.offsetX * f.scale;
+  }
   if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && game.rigPose) {
     return f.x + game.rigPose.offsetX * f.scale;
   }
@@ -5005,12 +5490,18 @@ function drawHangingFish() {
 // Рыбка в руках / при броске в ведро + всплеск в ведре
 // Ведро в левой руке при уходе в город
 function drawCarriedBucket() {
-  const lv = game.leave;
-  if (!lv || !lv.bucketTaken || !lv.handPoint) return;
-  const h = lv.handPoint;
+  let h = null, swing = 0;
+  if (game.leave && game.leave.bucketTaken && game.leave.handPoint) {
+    h = game.leave.handPoint;
+    swing = game.leave.bucketSwing || 0;
+  } else if (game.scene === "village" && game.village && game.village.phase !== "after" && game.village.handPoint) {
+    h = game.village.handPoint;
+    swing = game.village.bucketSwing || 0;
+  }
+  if (!h) return;
   ctx.save();
   ctx.translate(h.x, h.y);
-  ctx.rotate(lv.bucketSwing || 0);
+  ctx.rotate(swing);
   ctx.translate(-h.x, -h.y);
   drawBucketAt(h.x, h.y + 52, false);
   ctx.restore();
@@ -5226,14 +5717,21 @@ function roundRect(x, y, w, h, r) {
 function render() {
   ctx.clearRect(0, 0, W, H);
   ctx.imageSmoothingEnabled = false;
-  drawBackground();
-  drawBonuses();
-  drawPier();
-  drawBucketHover();
-  drawFishermanShadow();
-  drawLyingRod();
+  if (game.scene === "village") {
+    drawVillageScene();
+    drawFishermanShadow();
+  } else {
+    drawBackground();
+    drawBonuses();
+    drawPier();
+    drawBucketHover();
+    drawFishermanShadow();
+    drawLyingRod();
+  }
 
-  if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && rigReady() && game.rigPose && game.rigMatrices) {
+  if (game.state === "village") {
+    if (rigReady() && game.rigPose && game.rigMatrices) drawRigFisherman();
+  } else if ((game.state === "reel" || game.state === "intro" || game.state === "result" || game.state === "bucket" || game.state === "leaving") && rigReady() && game.rigPose && game.rigMatrices) {
     drawRigFisherman();
     drawLineAndBobber();
   } else if (game.state === "intro") {
@@ -5270,12 +5768,16 @@ function render() {
   drawHangingFish();
   drawStowOverlay();
   drawCarriedBucket();
-  drawLostFx();
-  drawBobber();
-  drawFishMinigame();
-  drawCabinet();
-  drawHud();
-  drawCityTab();
+  if (game.scene === "village") {
+    drawVillageHud();
+  } else {
+    drawLostFx();
+    drawBobber();
+    drawFishMinigame();
+    drawCabinet();
+    drawHud();
+    drawCityTab();
+  }
 }
 
 // ---------- ИГРОВОЙ ЦИКЛ ----------
@@ -5298,8 +5800,10 @@ function canvasPoint(e) {
 }
 
 function updateHover(pt) {
-  const overBucket = !game.bucketTaken && pointInBucket(pt) && (game.state === "idle" || bucketSeated());
-  const overCity = game.state === "idle" && pointInCityTab(pt);
+  const overBucket = game.scene === "fishing" && !game.bucketTaken && pointInBucket(pt) && (game.state === "idle" || bucketSeated());
+  const overCity = game.scene === "fishing" && game.state === "idle" && pointInCityTab(pt);
+  const overSign = game.scene === "village" && game.state === "village" && game.village &&
+    game.village.phase === "idle" && pointInShopSign(pt);
   const st = game.stow;
   const invOpen = st && st.invOpen !== false;
   const clickClose = bucketSeated() && (bucketFull()
@@ -5307,7 +5811,8 @@ function updateHover(pt) {
     : !pointInCabinet(pt));
   game.hoverBucket = overBucket;
   game.cityHover = overCity;
-  canvas.style.cursor = (overBucket || overCity || clickClose) ? "pointer" : "default";
+  game.signHover = overSign;
+  canvas.style.cursor = (overBucket || overCity || clickClose || overSign) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -5334,6 +5839,13 @@ canvas.addEventListener("pointerdown", (e) => {
   const pt = canvasPoint(e);
   if (game.state === "reel") {
     game.zoneHold = true;
+    return;
+  }
+  if (game.state === "village") {
+    if (game.village && game.village.phase === "idle" && pointInShopSign(pt)) {
+      startVillageLeave();
+    }
+    updateHover(pt);
     return;
   }
   if (game.state === "idle" && pointInCityTab(pt)) {
@@ -5368,6 +5880,7 @@ canvas.addEventListener("pointermove", (e) => updateHover(canvasPoint(e)));
 canvas.addEventListener("pointerleave", () => {
   game.hoverBucket = false;
   game.cityHover = false;
+  game.signHover = false;
   canvas.style.cursor = "default";
 });
 window.addEventListener("pointerup", () => { game.zoneHold = false; });
