@@ -516,6 +516,10 @@ function bucketSeated() {
   return game.state === "bucket" && !!st && st.mode === "bucket" && st.phase === "seated";
 }
 
+function bucketFull() {
+  return game.bucketFish.length >= 5;
+}
+
 function startBucketVisit() {
   if (game.state !== "idle" || !rigReady()) return;
   game.message = null;
@@ -535,7 +539,8 @@ function startBucketVisit() {
     stepAmp: 0,
     taken: false,
     rodDown: false,
-    fishAlpha: 0
+    fishAlpha: 0,
+    invOpen: true
   };
   updateStow(0);
 }
@@ -543,6 +548,10 @@ function startBucketVisit() {
 function closeBucketVisit() {
   const st = game.stow;
   if (!bucketSeated()) return;
+  if (bucketFull()) {
+    st.invOpen = false;
+    return;
+  }
   st.phase = "standUp";
   st.t = 0;
 }
@@ -715,7 +724,7 @@ function update(dt) {
   const stCur = game.stow;
   let nearBucket = false;
   if (stCur) {
-    if (stCur.mode === "bucket") nearBucket = stCur.phase === "seated";
+    if (stCur.mode === "bucket") nearBucket = stCur.phase === "seated" && stCur.invOpen !== false;
     else if (stCur.phase === "drop") nearBucket = true;
     else if ((stCur.phase === "walk" || stCur.phase === "back") && stCur.offsetX < -28) nearBucket = true;
   }
@@ -1174,6 +1183,7 @@ function updateStow(dt) {
         st.t = 0;
         st.phaseW = 0;
         st.stepAmp = 0;
+        st.sitFromX = st.offsetX;
       } else {
         st.phase = "drop";
         st.t = 0;
@@ -1189,14 +1199,18 @@ function updateStow(dt) {
     const p = Math.min(1, st.t / dur);
     st.t += dt;
     const k = easeInOutQuad(p);
-    const standLeft = { ...STOW_STAND_LEFT_POSE, offsetX: st.offsetX };
-    const kneel = { ...BUCKET_KNEEL_POSE, offsetX: st.offsetX };
+    const fromX = st.sitFromX != null ? st.sitFromX : st.offsetX;
+    const ox = fromX + (BUCKET_SIT_X - fromX) * k;
+    st.offsetX = ox;
+    const standLeft = { ...STOW_STAND_LEFT_POSE, offsetX: ox };
+    const kneel = { ...BUCKET_KNEEL_POSE, offsetX: ox };
     const pose = mixBucketPose(standLeft, kneel, k);
     const built = buildRig(pose);
     game.rigPose = pose;
     game.rigMatrices = built.matrices;
     game.rigTip = built.tipScreen;
     if (p >= 1) {
+      st.offsetX = BUCKET_SIT_X;
       st.phase = "seated";
       st.t = 0;
     }
@@ -1296,9 +1310,22 @@ function updateStow(dt) {
       }
     }
     if (p >= 1) {
-      st.phase = "back";
-      st.t = 0;
-      st.phaseW = 0;
+      if (bucketFull()) {
+        // Ведро заполнено: удочку не берёт, а садится на колено у ведра
+        st.mode = "bucket";
+        st.phase = "sit";
+        st.t = 0;
+        st.phaseW = 0;
+        st.sitFromX = st.offsetX;
+        st.invOpen = true;
+        st.rodDown = true;
+        game.hangingFish = null;
+        setState("bucket");
+      } else {
+        st.phase = "back";
+        st.t = 0;
+        st.phaseW = 0;
+      }
     }
   } else if (st.phase === "back") {
     st.t += dt;
@@ -4686,7 +4713,15 @@ function drawHud() {
   else if (game.state === "result") hint = "";
   else if (game.state === "bucket") {
     const st = game.stow;
-    if (st && st.phase === "seated") hint = "КЛИК — закрыть улов";
+    if (st && st.phase === "seated") {
+      if (bucketFull()) {
+        hint = st.invOpen !== false
+          ? "Ведро полно (5/5) · КЛИК — закрыть улов"
+          : "Ведро полно · клик по ведру — открыть улов";
+      } else {
+        hint = "КЛИК — закрыть улов";
+      }
+    }
     else if (st && st.phase === "layRod") hint = "Кладёт удочку…";
     else if (st && (st.phase === "walk" || st.phase === "sit")) hint = "Подходит к ведру…";
     else if (st) hint = "Возвращается…";
@@ -4807,7 +4842,11 @@ function canvasPoint(e) {
 
 function updateBucketHover(pt) {
   const overBucket = pointInBucket(pt) && (game.state === "idle" || bucketSeated());
-  const clickClose = bucketSeated() && !pointInCabinet(pt);
+  const st = game.stow;
+  const invOpen = st && st.invOpen !== false;
+  const clickClose = bucketSeated() && (bucketFull()
+    ? (invOpen && !pointInCabinet(pt))
+    : !pointInCabinet(pt));
   game.hoverBucket = overBucket;
   canvas.style.cursor = (overBucket || clickClose) ? "pointer" : "default";
 }
@@ -4839,7 +4878,18 @@ canvas.addEventListener("pointerdown", (e) => {
     return;
   }
   if (game.state === "bucket") {
-    if (bucketSeated() && (pointInBucket(pt) || !pointInCabinet(pt))) closeBucketVisit();
+    if (bucketSeated()) {
+      if (pointInBucket(pt)) {
+        if (bucketFull()) {
+          const st = game.stow;
+          st.invOpen = !(st.invOpen !== false);
+        } else {
+          closeBucketVisit();
+        }
+      } else if (!pointInCabinet(pt)) {
+        closeBucketVisit();
+      }
+    }
     updateBucketHover(pt);
     return;
   }
