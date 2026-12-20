@@ -346,8 +346,12 @@ function startReel() {
     zoneVel: 0,     // скорость белой зоны по дорожке, px/с
     calmLeft: 2.0,  // стартовые 2 секунды: рыбка стоит, прогресс и сход заморожены
     fishX: rand(0.35, 0.65),
-    fishVX: 0,
+    fishVX: 0,       // текущая скорость рыбки, px/с
+    fishTargetVX: 0, // желаемая скорость по замыслу рыбки, px/с
     fishFace: 1,
+    fishTurn: -1,    // >=0 — идёт анимация разворота (прогресс 0..1)
+    fishTurnFrom: 1,
+    fishTurnTo: 1,
     turnIn: 0,
     inside: false,
     effort: 0,
@@ -1104,28 +1108,62 @@ function updateReelGame(dt) {
       // стартовые 2 секунды: рыбка стоит на месте, прогресс не меняется, схода нет
       r.calmLeft = Math.max(0, r.calmLeft - dt);
       r.fishVX = 0;
+      r.fishTargetVX = 0;
+      r.fishTurn = -1;
       r.turnIn = 0;
     } else {
-      // рыбка случайно плавает влево и вправо
+      // рыбка случайно решает, куда плыть
       r.turnIn -= dt;
       if (r.turnIn <= 0) {
-        r.turnIn = rand(0.22, 0.7);
+        r.turnIn = rand(0.45, 1.0);
         const dir = Math.random() < 0.5 ? -1 : 1;
-        const pause = Math.random() < 0.18;
-        r.fishVX = pause ? 0 : dir * rand(f.fishSpeedMin, f.fishSpeedMax);
+        const pause = Math.random() < 0.15;
+        r.fishTargetVX = pause ? 0 : dir * rand(f.fishSpeedMin, f.fishSpeedMax);
       }
-      r.fishX += (r.fishVX / field.fishRange) * dt;
+
+      // упёрлась в край дорожки — разворачивается обратно
       if (r.fishX <= 0) {
         r.fishX = 0;
-        r.fishVX = Math.abs(r.fishVX) || rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
-        r.turnIn = Math.max(r.turnIn, 0.15);
+        if (r.fishVX < 0) r.fishVX = 0;
+        if (r.fishTargetVX <= 0) {
+          r.fishTargetVX = rand(f.fishSpeedMin, f.fishSpeedMax) * 0.8;
+          r.turnIn = Math.max(r.turnIn, 0.3);
+        }
       }
       if (r.fishX >= 1) {
         r.fishX = 1;
-        r.fishVX = -Math.abs(r.fishVX) || -rand(f.fishSpeedMin, f.fishSpeedMax) * 0.7;
-        r.turnIn = Math.max(r.turnIn, 0.15);
+        if (r.fishVX > 0) r.fishVX = 0;
+        if (r.fishTargetVX >= 0) {
+          r.fishTargetVX = -rand(f.fishSpeedMin, f.fishSpeedMax) * 0.8;
+          r.turnIn = Math.max(r.turnIn, 0.3);
+        }
       }
-      if (Math.abs(r.fishVX) > 1) r.fishFace = r.fishVX > 0 ? 1 : -1;
+
+      const wantDir = Math.abs(r.fishTargetVX) > 1 ? Math.sign(r.fishTargetVX) : 0;
+      if (r.fishTurn >= 0) {
+        // анимация разворота: рыбка замирает и переворачивается
+        r.fishVX = 0;
+        r.fishTurn += dt / f.fishTurnTime;
+        if (r.fishTurn >= 1) {
+          r.fishFace = r.fishTurnTo;
+          r.fishTurn = -1;
+        }
+      } else if (wantDir !== 0 && wantDir !== r.fishFace && Math.abs(r.fishVX) < f.fishTurnSpeed) {
+        // почти остановилась — начинаем разворот
+        r.fishTurn = 0;
+        r.fishTurnFrom = r.fishFace;
+        r.fishTurnTo = wantDir;
+        r.fishVX = 0;
+      } else {
+        // инерция: разгон и тормозной путь до желаемой скорости
+        const braking = r.fishTargetVX === 0 || (r.fishVX !== 0 && Math.sign(r.fishTargetVX) !== Math.sign(r.fishVX));
+        const accel = braking ? f.fishBrake : f.fishAccel;
+        const dv = r.fishTargetVX - r.fishVX;
+        const step = accel * dt;
+        if (Math.abs(dv) <= step) r.fishVX = r.fishTargetVX;
+        else r.fishVX += Math.sign(dv) * step;
+        r.fishX += (r.fishVX / field.fishRange) * dt;
+      }
 
       // прогресс: рыбка в белой зоне — растёт, вне её — падает
       if (r.inside) r.progress += f.catchRate * dt;
@@ -3881,11 +3919,11 @@ function getFishSprite(color, w, h) {
   return fishSpriteCache[key];
 }
 
-function drawFishIcon(cx, cy, w, h, color, flip, rot, bob) {
+function drawFishIcon(cx, cy, w, h, color, flip, rot, bob, scaleXOverride) {
   ctx.save();
   ctx.translate(cx, cy + (bob || 0));
   ctx.rotate(rot || 0);
-  ctx.scale(flip < 0 ? -1 : 1, 1);
+  ctx.scale(scaleXOverride != null ? scaleXOverride : (flip < 0 ? -1 : 1), 1);
   ctx.imageSmoothingEnabled = false;
   if (fishSpriteReady) {
     ctx.drawImage(fishImg, -w / 2, -h / 2, w, h);
@@ -3943,12 +3981,24 @@ function drawFishMinigame() {
   roundRect(zx - FISHZONE.zoneW / 2, field.laneCY - FISHZONE.zoneH / 2, FISHZONE.zoneW, FISHZONE.zoneH, 2);
   ctx.stroke();
 
-  // рыбка
+  // рыбка; при развороте — плавный переворот через ребро, лёгкий наклон и подскок
   const fx = field.laneX + FISHZONE.fishW / 2 + r.fishX * field.fishRange;
+  let fishW = FISHZONE.fishW, fishH = FISHZONE.fishH;
+  let fishRot = 0, fishBob = Math.sin(game.time * 4) * 2;
+  let fishScaleX = r.fishFace < 0 ? -1 : 1;
+  if (r.fishTurn >= 0) {
+    const p = Math.max(0, Math.min(1, r.fishTurn));
+    const wave = Math.sin(Math.PI * p);
+    const from = r.fishTurnFrom || r.fishFace;
+    fishScaleX = from * Math.cos(Math.PI * p); // +1 → 0 → -1 (или наоборот)
+    fishRot = from * 0.28 * wave;
+    fishBob = -wave * 5;
+    fishH = FISHZONE.fishH * (1 + 0.22 * wave);
+  }
   drawFishIcon(
-    fx, field.laneCY, FISHZONE.fishW, FISHZONE.fishH,
+    fx, field.laneCY, fishW, fishH,
     r.fish ? r.fish.color : "#7fa33a",
-    r.fishFace, 0, Math.sin(game.time * 4) * 2
+    r.fishFace, fishRot, fishBob, fishScaleX
   );
 
   // подсказка и прогресс поимки
