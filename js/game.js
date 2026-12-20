@@ -633,6 +633,15 @@ function fullToScreen(p) {
   return { x: dx + (p.x + 96) * s, y: dy + (p.y + 56) * s };
 }
 
+// Масштаб отражения рига по X: -1 — смотрит влево, +1 — вправо,
+// промежуточные значения — плавный разворот персонажа.
+function poseFaceScaleX(pose) {
+  if (!pose) return 1;
+  let fxs = pose.faceScaleX != null ? pose.faceScaleX : (pose.facingLeft ? -1 : 1);
+  if (fxs !== 1 && Math.abs(fxs) < 0.03) fxs = fxs < 0 ? -0.03 : 0.03;
+  return fxs;
+}
+
 // Сборка матриц частей по позе: { matrices, tipFull, tipScreen }
 function buildRig(pose) {
   const root = mTrans(pose.offsetX, pose.hipDrop);
@@ -667,9 +676,10 @@ function buildRig(pose) {
   const legL = makeLeg(RIG.bootX + pose.offsetX - stride, liftL, -8 * (liftL / 4.5));
 
   let tipScreen = fullToScreen(tipFull);
-  if (pose.facingLeft) {
+  const fxs = poseFaceScaleX(pose);
+  if (fxs !== 1) {
     const centerX = C.fisherman.x + pose.offsetX * C.fisherman.scale;
-    tipScreen = { x: 2 * centerX - tipScreen.x, y: tipScreen.y };
+    tipScreen = { x: centerX + (tipScreen.x - centerX) * fxs, y: tipScreen.y };
   }
 
   return {
@@ -773,9 +783,10 @@ function bucketMouthPoint() {
 function rigHandPoint(pose, matrices) {
   const p = mApply(matrices.rLower, RIG.grip.x, RIG.grip.y);
   const sp = fullToScreen(p);
-  if (pose && pose.facingLeft) {
+  const fxs = poseFaceScaleX(pose);
+  if (fxs !== 1) {
     const centerX = C.fisherman.x + pose.offsetX * C.fisherman.scale;
-    sp.x = 2 * centerX - sp.x;
+    sp.x = centerX + (sp.x - centerX) * fxs;
   }
   return sp;
 }
@@ -828,22 +839,32 @@ function updateStow(dt) {
       st.t = 0;
     }
   } else if (st.phase === "putRod") {
-    // глубоко наклоняется и плавно кладёт удочку на настил (без телепорта)
-    const dur = 1.6;
+    // разворачивается к настилу, глубоко наклоняется и плавно кладёт удочку:
+    // рукоять слева под кистью, удилище — вправо по настилу
+    const dur = 2.0;
     const p = Math.min(1, st.t / dur);
     st.t += dt;
-    st.rodDown = p >= 0.5;
+    const T0 = 0.09, T1 = 0.59, T2 = 0.65;
+    st.rodDown = p >= T1;
     const takeEndPose = {
-      offsetX: 0, hipDrop: 1.4, lean0: 3, bend1: 1.2, bend2: 0.8, headTilt: 1.5,
+      offsetX: 0, facingLeft: false, hipDrop: 1.4, lean0: 3, bend1: 1.2, bend2: 0.8, headTilt: 1.5,
+      armR: -34, elbowR: -28, armL: -26, elbowL: -22, rod: -6
+    };
+    const takeEndLeftPose = {
+      offsetX: 0, facingLeft: true, hipDrop: 1.4, lean0: 3, bend1: 1.2, bend2: 0.8, headTilt: 1.5,
       armR: -34, elbowR: -28, armL: -26, elbowL: -22, rod: -6
     };
     let pose;
-    if (p < 0.5) {
-      pose = mixStowPose(takeEndPose, STOW_DEEP_POSE, easeInOutQuad(p / 0.5));
-    } else if (p < 0.6) {
-      pose = mixStowPose(STOW_DEEP_POSE, STOW_DEEP_POSE, 1);
+    if (p < T0) {
+      // плавный разворот влево
+      pose = mixStowPose(takeEndPose, takeEndPose, 0);
+      pose.faceScaleX = Math.cos(Math.PI * p / T0);
+    } else if (p < T1) {
+      pose = mixStowPose(takeEndLeftPose, STOW_DEEP_LEFT_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
+    } else if (p < T2) {
+      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
     } else {
-      pose = mixStowPose(STOW_DEEP_POSE, STOW_STAND_POSE, easeInOutQuad((p - 0.6) / 0.4));
+      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (1 - T2)));
     }
     const built = buildRig(pose);
     game.rigPose = pose;
@@ -1002,18 +1023,26 @@ function updateStow(dt) {
       st.t = 0;
     }
   } else if (st.phase === "pickRod") {
-    // глубоко наклоняется, берёт удочку с настила и плавно выпрямляется
-    const dur = 1.6;
+    // разворачивается, глубоко наклоняется к рукояти слева,
+    // берёт удочку, плавно выпрямляется и разворачивается обратно вправо
+    const dur = 2.0;
     const p = Math.min(1, st.t / dur);
     st.t += dt;
-    st.rodDown = p < 0.5;
+    const T0 = 0.09, T1 = 0.59, T2 = 0.65, T3 = 0.91;
+    st.rodDown = p < T1;
     let pose;
-    if (p < 0.5) {
-      pose = mixStowPose(STOW_STAND_POSE, STOW_DEEP_POSE, easeInOutQuad(p / 0.5));
-    } else if (p < 0.6) {
-      pose = mixStowPose(STOW_DEEP_POSE, STOW_DEEP_POSE, 1);
+    if (p < T0) {
+      pose = mixStowPose(STOW_STAND_POSE, STOW_STAND_POSE, 0);
+      pose.faceScaleX = Math.cos(Math.PI * p / T0); // вправо -> влево
+    } else if (p < T1) {
+      pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_DEEP_LEFT_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
+    } else if (p < T2) {
+      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
+    } else if (p < T3) {
+      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (T3 - T2)));
     } else {
-      pose = mixStowPose(STOW_DEEP_POSE, STOW_STAND_POSE, easeInOutQuad((p - 0.6) / 0.4));
+      pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_STAND_LEFT_POSE, 1);
+      pose.faceScaleX = -Math.cos(Math.PI * (p - T3) / (1 - T3)); // влево -> вправо
     }
     const built = buildRig(pose);
     game.rigPose = pose;
@@ -3469,16 +3498,19 @@ function drawBobber() {
   }
 }
 
-// Базовое преобразование рига на экран; при facingLeft отражает его вокруг центра персонажа
+// Базовое преобразование рига на экран; лицом влево риг отражается вокруг центра персонажа
 function applyRigScreenBase(g) {
   const f = C.fisherman, s = f.scale;
   const dx = f.x - f.fullSheet.anchorX * s;
   const dy = f.bottomY - f.fullSheet.anchorY * s;
+  const pose = game.rigPose;
+  const fxs = poseFaceScaleX(pose);
   g.setTransform(1, 0, 0, 1, 0, 0);
-  if (game.rigPose && game.rigPose.facingLeft) {
-    const centerX = f.x + game.rigPose.offsetX * s;
-    g.translate(centerX * 2, 0);
-    g.scale(-1, 1);
+  if (fxs !== 1) {
+    const centerX = f.x + (pose ? pose.offsetX : 0) * s;
+    g.translate(centerX, 0);
+    g.scale(fxs, 1);
+    g.translate(-centerX, 0);
   }
   g.translate(dx + 96 * s, dy + 56 * s);
   g.scale(s, s);
@@ -3534,23 +3566,35 @@ function drawRigFisherman() {
   return true;
 }
 
-// Удочка, лежащая на настиле, пока рыбак убирает рыбу в ведро
-const LYING_ROD = { x: 444, y: 602, rot: -2.35 };
+// Удочка, лежащая на настиле, пока рыбак убирает рыбу в ведро:
+// рукоять слева (в точке хвата), удилище лежит слева направо целиком на пирсе
+const LYING_ROD = { x: 254, y: 601, rot: 0.792 };
 const DECK_ROD_DEG = LYING_ROD.rot * 180 / Math.PI;
+const DECK_ROD_DEG_MIRROR = DECK_ROD_DEG - 180; // угол удочки для отражённого влево рига
 
-// Позы укладки/подъёма удочки: в глубоком наклоне кисть доходит точно до рукояти на настиле
-const STOW_DEEP_POSE = {
-  offsetX: 0, hipDrop: 25, lean0: 85, bend1: 15, bend2: 5, headTilt: 2.5,
-  armR: -85, elbowR: 0, armL: -75, elbowL: 0, rod: DECK_ROD_DEG
+// Глубокая поза лицом влево: кисть доходит точно до рукояти (254, 601),
+// а удочка в руке в этот момент совпадает с лежащей на настиле
+const STOW_DEEP_LEFT_POSE = {
+  offsetX: 0, facingLeft: true, hipDrop: 30, lean0: 80, bend1: 15, bend2: 5, headTilt: 2.5,
+  armR: -88, elbowR: 0, armL: -75, elbowL: 0, rod: DECK_ROD_DEG_MIRROR
 };
 const STOW_STAND_POSE = {
-  offsetX: 0, hipDrop: 0, lean0: 0, bend1: 0, bend2: 0, headTilt: 0,
+  offsetX: 0, facingLeft: false, hipDrop: 0, lean0: 0, bend1: 0, bend2: 0, headTilt: 0,
+  armR: 0, elbowR: 0, armL: 0, elbowL: 0, rod: 3
+};
+const STOW_STAND_LEFT_POSE = {
+  offsetX: 0, facingLeft: true, hipDrop: 0, lean0: 0, bend1: 0, bend2: 0, headTilt: 0,
   armR: 0, elbowR: 0, armL: 0, elbowL: 0, rod: 3
 };
 
 function mixStowPose(a, b, k) {
   const keys = ["hipDrop", "lean0", "bend1", "bend2", "headTilt", "armR", "elbowR", "armL", "elbowL", "rod"];
-  const pose = { offsetX: 0, facingLeft: false, phase: 0, stepAmp: 0.08 };
+  const afx = poseFaceScaleX(a), bfx = poseFaceScaleX(b);
+  const pose = {
+    offsetX: 0, facingLeft: !!b.facingLeft,
+    faceScaleX: afx + (bfx - afx) * k,
+    phase: 0, stepAmp: 0.08
+  };
   for (const key of keys) pose[key] = a[key] + (b[key] - a[key]) * k;
   return pose;
 }
