@@ -171,6 +171,8 @@ const game = {
   caught: 0,
   lastCatch: null,
   message: null,        // { text, color, left }
+  lostFx: null,         // анимация промаха/схода рыбы { kind, x, y, color, t, dur, drops }
+  reaction: null,       // реакция рыбака на промах/сход { kind, t, dur }
   ripples: [],
   lineBend: { x: 0, y: 0 }  // изгиб лески (смещение контрольной точки)
 };
@@ -389,8 +391,11 @@ function finishReel(success, reason) {
     game.hangingFish = { name: fish.name, color: fish.color, weight, t: 0 };
   } else {
     showMessage("Рыба сорвалась…", "#ffb3a8", 1.4);
-    addRipple(bx, by, 50, 0.6);
+    addRipple(bx, by, 55, 0.7);
+    addRipple(bx + 14, by + 4, 35, 0.55);
     game.hangingFish = null;
+    startLostFx("escape", bx, by, r && r.fish ? r.fish.color : "#4f7a4a");
+    game.reaction = { kind: "escape", t: 0, dur: 1.0, offsetX: r && r.offsetX ? r.offsetX : 0 };
   }
   // после поимки/схода рыбак на риге шагает обратно к исходной точке
   game.standX = 0;
@@ -405,11 +410,77 @@ function finishReel(success, reason) {
   game.rigMatrices = null;
   game.rigTip = null;
   setState("result");
-  if (game.returnWalk) updateReturnWalk(0);
+  if (game.returnWalk && !game.reaction) updateReturnWalk(0);
+}
+
+// Запуск анимации потерянной рыбы (промах на поклёвке или сход при вываживании)
+function startLostFx(kind, x, y, color) {
+  const fx = {
+    kind, x, y,
+    color: color || "#7fa33a",
+    t: 0,
+    dur: kind === "missed" ? 1.5 : 1.4,
+    drops: []
+  };
+  const n = kind === "missed" ? 5 : 10;
+  for (let i = 0; i < n; i++) {
+    fx.drops.push({ vx: rand(-78, 78), vy: rand(-175, -68), r: rand(1.2, 2.6) });
+  }
+  game.lostFx = fx;
+}
+
+// Промежуточная реакция рыбака на промах или сорвавшуюся рыбу
+function updateReaction(dt) {
+  const rx = game.reaction;
+  if (!rx) return false;
+  rx.t += dt;
+  const t = rx.t;
+  let pose;
+  if (rx.kind === "missed") {
+    const dur = rx.dur || 1.5;
+    const jerk = t < 0.28 ? Math.sin((t / 0.28) * Math.PI) : 0;
+    const slump = t > 0.55 ? Math.sin(Math.min(1, (t - 0.55) / 0.95) * Math.PI) : 0;
+    pose = {
+      offsetX: 0, facingLeft: false, phase: 0, stepAmp: 0.06,
+      hipDrop: 1.5 * jerk + 1.5 * slump,
+      lean0: -7 * jerk + 3 * slump,
+      bend1: -2.5 * jerk + 2 * slump,
+      bend2: -1.5 * jerk + 1 * slump,
+      headTilt: 2.5 * jerk + 4 * slump,
+      armR: -24 * jerk - 5 * slump,
+      elbowR: -24 * jerk - 8 * slump,
+      armL: -14 * jerk - 4 * slump,
+      elbowL: -16 * jerk - 6 * slump,
+      rod: 3 - 22 * jerk + 4 * slump
+    };
+    if (t >= dur) game.reaction = null;
+  } else {
+    const hitIn = Math.min(1, t / 0.22);
+    const hit = t < 0.22 ? easeOutCubic(hitIn) : Math.max(0, 1 - (t - 0.22) / 0.55);
+    pose = {
+      offsetX: rx.offsetX || 0, facingLeft: false, phase: 0, stepAmp: 0.08,
+      hipDrop: 1.2 * hit,
+      lean0: -12 * hit,
+      bend1: -4 * hit,
+      bend2: -2 * hit,
+      headTilt: -3 * hit,
+      armR: -22 * hit,
+      elbowR: -18 * hit,
+      armL: -16 * hit,
+      elbowL: -14 * hit,
+      rod: 3 - 30 * hit
+    };
+    if (t >= (rx.dur || 1.0)) game.reaction = null;
+  }
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  return true;
 }
 
 function handleAction() {
-  if (game.state === "idle" || (game.state === "result" && game.stateTime > 0.35 && !game.returnWalk && !game.stow)) {
+  if (game.state === "idle" || (game.state === "result" && game.stateTime > 0.35 && !game.returnWalk && !game.stow && !game.reaction)) {
     if (game.state === "result") game.message = null;
     cast();
   } else if (game.state === "biting") {
@@ -426,6 +497,12 @@ function update(dt) {
   if (game.message) {
     game.message.left -= dt;
     if (game.message.left <= 0) game.message = null;
+  }
+
+  // анимация потерянной рыбы (промах/сход)
+  if (game.lostFx) {
+    game.lostFx.t += dt;
+    if (game.lostFx.t > game.lostFx.dur) game.lostFx = null;
   }
 
   // после вываживания рыбак плавно возвращается на исходное место
@@ -509,14 +586,21 @@ function update(dt) {
   } else if (game.state === "biting") {
     game.biteLeft -= dt;
     if (game.biteLeft <= 0) {
-      showMessage("Ушла…", "#ffd08a", 1.2);
+      showMessage("Ушла…", "#ffd08a", 1.4);
+      const bx = b ? b.x : C.scene.pierRightX + 300;
+      const by = b ? b.y : C.scene.bobberY;
+      addRipple(bx, by, 58, 0.65);
+      addRipple(bx - 10, by + 3, 36, 0.5);
+      startLostFx("missed", bx, by, pickFish().color);
+      game.reaction = { kind: "missed", t: 0, dur: 1.5 };
       game.bobber = null;
       setState("result");
     }
   } else if (game.state === "reel") {
     updateReelGame(dt);
   } else if (game.state === "result") {
-    const walkingBack = updateReturnWalk(dt);
+    const reacting = updateReaction(dt);
+    const walkingBack = reacting ? false : updateReturnWalk(dt);
     // после возврата на место — снять рыбку с удочки и убрать её в ведро
     if (!walkingBack && !game.stow && game.hangingFish && game.state === "result") {
       if (rigReady()) {
@@ -542,7 +626,10 @@ function update(dt) {
       }
     }
     if (game.stow) updateStow(dt);
-    if (game.state === "result" && game.stateTime > 1.6 && !game.returnWalk && !game.stow) {
+    if (game.state === "result" && game.stateTime > 1.6 && !game.returnWalk && !game.stow && !game.reaction) {
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
       setState("idle");
     }
   }
@@ -3479,6 +3566,84 @@ function bobberWaterOffsets(b) {
   };
 }
 
+// Анимация потерянной рыбы: брызги, уходящая под воду рыбка и поплавок
+function drawLostFx() {
+  const fx = game.lostFx;
+  if (!fx) return;
+  const t = fx.t;
+
+  // брызги от места поклёвки/схода
+  for (const d of fx.drops) {
+    const dy = fx.y + d.vy * t + 160 * t * t;
+    if (dy > fx.y + 16) continue;
+    const a = Math.max(0, 1 - t / 0.8);
+    if (a <= 0.02) continue;
+    ctx.fillStyle = `rgba(225,246,255,${(0.82 * a).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(fx.x + d.vx * t, dy, d.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const bb = C.fisherman.bobber;
+  const bw = bb.width * (bb.scale || 3);
+  const bh = bb.height * (bb.scale || 3);
+  const hasBobber = bobberReady && bobberImg.naturalWidth > 0;
+
+  if (fx.kind === "missed") {
+    // поплавок резко уходит под воду
+    const dive = Math.min(1, t / 0.6);
+    if (dive < 1 && hasBobber) {
+      const alpha = 1 - dive * 0.95;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(fx.x, fx.y + easeInQuad(dive) * 42);
+      ctx.rotate(dive * 0.9);
+      ctx.drawImage(bobberImg, Math.round(-bw / 2), Math.round(-bh / 2), bw, bh);
+      ctx.restore();
+    }
+  } else {
+    // сход: поплавок выпрыгивает из воды и вращается
+    const pb = Math.min(1, t / 0.55);
+    if (pb < 1 && hasBobber) {
+      const alpha = Math.max(0, 1 - pb * pb * pb);
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.imageSmoothingEnabled = false;
+      ctx.translate(fx.x - 36 * pb, fx.y - Math.sin(pb * Math.PI) * 48 - 8);
+      ctx.rotate(pb * Math.PI * 4);
+      ctx.drawImage(bobberImg, Math.round(-bw / 2), Math.round(-bh / 2), bw, bh);
+      ctx.restore();
+    }
+    // короткий всплеск в месте схода
+    if (t < 0.5) {
+      const q = t / 0.5;
+      ctx.save();
+      ctx.strokeStyle = `rgba(235,250,255,${(0.8 * (1 - q)).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.ellipse(fx.x, fx.y, 8 + 34 * q, 3 + 10 * q, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // рыбка выпрыгивает и уходит под воду дугой вправо
+  const p = Math.min(1, Math.max(0, (t - 0.08) / 1.0));
+  if (p > 0 && p < 1) {
+    const alpha = 1 - Math.max(0, p - 0.78) / 0.22;
+    if (alpha > 0.02) {
+      const fxp = fx.x + 14 + 100 * p;
+      const fyp = fx.y - Math.sin(Math.PI * p) * 48 + p * 6;
+      const rot = -0.55 + p * 1.75;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      drawFishIcon(fxp, fyp, 64, 37, fx.color, 1, rot, 0);
+      ctx.restore();
+    }
+  }
+}
+
 function drawBobber() {
   const b = game.bobber;
   if (!b || !b.launched) return;
@@ -4399,6 +4564,7 @@ function render() {
 
   drawHangingFish();
   drawStowOverlay();
+  drawLostFx();
   drawBobber();
   drawFishMinigame();
   drawCabinet();
