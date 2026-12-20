@@ -159,6 +159,8 @@ const game = {
   zoneHold: false,      // зажата ли кнопка (ЛКМ/ПРОБЕЛ) — белая зона едет вправо
   intro: { offsetX: C.fishing.introStartX, phase: 0 }, // выход рыбака на пирс при старте
   returnWalk: null,     // возврат на исходное место после поимки { offsetX, phase }
+  stow: null,           // анимация «снять рыбку с удочки → донести до ведра → положить»
+  bucketSplash: 0,      // таймер всплеска в ведре после броска рыбки
   rigPose: null,        // текущая поза сочленённого рыбака
   rigMatrices: null,    // матрицы частей рига текущего кадра
   rigTip: null,         // экранные координаты кончика удочки рига
@@ -309,6 +311,8 @@ function addRipple(x, y, maxR, life) {
 function cast() {
   game.hangingFish = null;
   game.returnWalk = null;
+  game.stow = null;
+  game.bucketSplash = 0;
   game.standX = 0;
   game.rigPose = null;
   game.rigMatrices = null;
@@ -381,6 +385,8 @@ function finishReel(success, reason) {
   }
   // после поимки/схода рыбак на риге шагает обратно к исходной точке
   game.standX = 0;
+  game.stow = null;
+  game.bucketSplash = 0;
   game.returnWalk = (r && typeof r.offsetX === "number" && Math.abs(r.offsetX) > 0.01)
     ? { offsetX: r.offsetX, phase: 0 }
     : null;
@@ -394,7 +400,7 @@ function finishReel(success, reason) {
 }
 
 function handleAction() {
-  if (game.state === "idle" || (game.state === "result" && game.stateTime > 0.35 && !game.returnWalk)) {
+  if (game.state === "idle" || (game.state === "result" && game.stateTime > 0.35 && !game.returnWalk && !game.stow)) {
     if (game.state === "result") game.message = null;
     cast();
   } else if (game.state === "biting") {
@@ -491,9 +497,37 @@ function update(dt) {
     updateReelGame(dt);
   } else if (game.state === "result") {
     const walkingBack = updateReturnWalk(dt);
-    if (game.stateTime > 1.6 && !walkingBack) setState("idle");
+    // после возврата на место — снять рыбку с удочки и убрать её в ведро
+    if (!walkingBack && !game.stow && game.hangingFish && game.state === "result") {
+      if (rigReady()) {
+        game.stow = {
+          phase: "take",
+          t: 0,
+          taken: false,
+          offsetX: 0,
+          phaseW: 0,
+          stepAmp: 0,
+          fishX: 0,
+          fishY: 0,
+          fishRot: -Math.PI / 2,
+          fishScale: 1,
+          fishAlpha: 1,
+          dropStart: false,
+          splashDone: false
+        };
+      } else {
+        game.hangingFish = null;
+      }
+    }
+    if (game.stow) updateStow(dt);
+    if (game.state === "result" && game.stateTime > 1.6 && !game.returnWalk && !game.stow) {
+      setState("idle");
+    }
   }
 
+  if (game.bucketSplash > 0) {
+    game.bucketSplash = Math.max(0, game.bucketSplash - dt);
+  }
   updateLineBend(dt, prevBob);
 }
 
@@ -714,6 +748,213 @@ function updateReturnWalk(dt) {
   }
   computeWalkPose(rw.offsetX, rw.phase);
   return true;
+}
+
+// ---------- АНИМАЦИЯ: СНЯТЬ РЫБКУ С УДОЧКИ И УБРАТЬ В ВЕДРО ----------
+const STOW_TO_BUCKET_X = -84.5; // смещение рыбака в полных px (встаёт рядом с ведром)
+
+function bucketMouthPoint() {
+  const deckTop = C.fisherman.bottomY - 2;
+  return { x: 116, y: deckTop + 3 - 36 + 2 };
+}
+
+function rigHandPoint(matrices) {
+  const p = mApply(matrices.rLower, RIG.grip.x, RIG.grip.y);
+  return fullToScreen(p);
+}
+
+function updateStow(dt) {
+  const st = game.stow;
+  if (!st) return;
+
+  if (st.phase === "take") {
+    const dur = 0.85;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    const reach = Math.min(1, p / 0.45);
+    const pose = {
+      offsetX: 0,
+      hipDrop: 1.4 * reach,
+      lean0: 3 * reach,
+      bend1: 1.2 * reach,
+      bend2: 0.8 * reach,
+      headTilt: 1.5 * reach,
+      armR: -34 * reach,
+      elbowR: -28 * reach,
+      armL: -26 * reach,
+      elbowL: -22 * reach,
+      rod: 5 - 11 * reach,
+      phase: 0,
+      stepAmp: 0
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    const hand = rigHandPoint(built.matrices);
+    if (!st.taken && p >= 0.5) {
+      st.taken = true;
+      const tip = built.tipScreen;
+      st.fishX = tip.x;
+      st.fishY = tip.y + 112;
+      st.fishRot = -Math.PI / 2;
+    }
+    if (st.taken) {
+      const k = 1 - Math.exp(-dt * 10);
+      st.fishX += (hand.x + 10 - st.fishX) * k;
+      st.fishY += (hand.y + 16 - st.fishY) * k;
+      st.fishRot += (0.08 - st.fishRot) * k;
+    }
+    if (p >= 1) {
+      st.phase = "walk";
+      st.t = 0;
+      st.phaseW = 0;
+      st.offsetX = 0;
+    }
+  } else if (st.phase === "walk") {
+    st.t += dt;
+    const target = STOW_TO_BUCKET_X;
+    const speed = 82;
+    if (st.offsetX > target) st.offsetX = Math.max(target, st.offsetX - speed * dt);
+    else st.offsetX = Math.min(target, st.offsetX + speed * dt);
+    const remaining = Math.abs(target - st.offsetX);
+    const settle = Math.min(1, remaining / 22);
+    const amp = 0.3 + 0.7 * settle;
+    st.phaseW += dt * 9.2;
+    st.stepAmp = amp;
+    const swing = Math.sin(st.phaseW);
+    const pose = {
+      offsetX: st.offsetX,
+      hipDrop: 0.9 * Math.abs(Math.cos(st.phaseW)) * amp + 0.8,
+      lean0: 2.2 + 2 * settle,
+      bend1: 0.8,
+      bend2: 0.4,
+      headTilt: 0,
+      armR: -20,
+      elbowR: -30,
+      armL: -16,
+      elbowL: -24,
+      rod: -5 + swing * 1.4 * amp,
+      phase: st.phaseW,
+      stepAmp: amp
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    const hand = rigHandPoint(built.matrices);
+    const k = 1 - Math.exp(-dt * 16);
+    st.fishX += (hand.x + 8 - st.fishX) * k;
+    st.fishY += (hand.y + 14 + Math.sin(st.phaseW) * 1.5 - st.fishY) * k;
+    st.fishRot += (-0.08 + Math.sin(st.phaseW) * 0.05 - st.fishRot) * k;
+    if (remaining < 0.4) {
+      st.phase = "drop";
+      st.t = 0;
+      st.dropStart = false;
+      st.splashDone = false;
+      st.fishAlpha = 1;
+      st.fishScale = 1;
+    }
+  } else if (st.phase === "drop") {
+    const dur = 1.25;
+    const p = Math.min(1, st.t / dur);
+    st.t += dt;
+    const bendIn = Math.min(1, p / 0.3);
+    const straighten = p > 0.68 ? Math.min(1, (p - 0.68) / 0.32) : 0;
+    const bend = bendIn * (1 - straighten);
+    const pose = {
+      offsetX: st.offsetX,
+      hipDrop: 1.5 + 4.8 * bend,
+      lean0: -4 - 20 * bend,
+      bend1: -2.5 * bend,
+      bend2: -1.5 * bend,
+      headTilt: -4 * bend,
+      armR: 26 + 26 * bend,
+      elbowR: 8 + 18 * bend,
+      armL: 20 + 22 * bend,
+      elbowL: 6 + 14 * bend,
+      rod: -6 + 10 * bend,
+      phase: 0,
+      stepAmp: 0.1
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    const hand = rigHandPoint(built.matrices);
+    const bp = bucketMouthPoint();
+    if (p < 0.28) {
+      const k = 1 - Math.exp(-dt * 16);
+      st.fishX += (hand.x + 6 - st.fishX) * k;
+      st.fishY += (hand.y + 12 - st.fishY) * k;
+      st.fishRot += (-0.15 - st.fishRot) * k;
+      st.dropFromX = st.fishX;
+      st.dropFromY = st.fishY;
+    } else if (p < 0.62) {
+      if (!st.dropStart) {
+        st.dropStart = true;
+        st.dropFromX = st.fishX;
+        st.dropFromY = st.fishY;
+      }
+      const q = (p - 0.28) / 0.34;
+      const arc = Math.sin(q * Math.PI);
+      st.fishX = st.dropFromX + (bp.x - st.dropFromX) * q;
+      st.fishY = st.dropFromY + (bp.y - st.dropFromY) * q - arc * 20;
+      st.fishRot = -0.15 - q * 0.7;
+      st.fishScale = 1 - q * 0.35;
+      st.fishAlpha = 1 - Math.max(0, q - 0.75) * 4;
+    } else {
+      st.fishAlpha = 0;
+      if (st.dropStart && !st.splashDone) {
+        st.splashDone = true;
+        game.bucketSplash = 0.5;
+      }
+    }
+    if (p >= 1) {
+      st.phase = "back";
+      st.t = 0;
+      st.phaseW = 0;
+    }
+  } else if (st.phase === "back") {
+    st.t += dt;
+    const speed = 88;
+    if (st.offsetX < 0) st.offsetX = Math.min(0, st.offsetX + speed * dt);
+    else st.offsetX = Math.max(0, st.offsetX - speed * dt);
+    const remaining = Math.abs(st.offsetX);
+    const settle = Math.min(1, remaining / 22);
+    const amp = 0.18 + 0.82 * settle;
+    st.phaseW += dt * 9.3;
+    st.stepAmp = amp;
+    const swing = Math.sin(st.phaseW);
+    const pose = {
+      offsetX: st.offsetX,
+      hipDrop: 0.9 * Math.abs(Math.cos(st.phaseW)) * amp,
+      lean0: 3 * settle,
+      bend1: 1 * settle,
+      bend2: 0.5 * settle,
+      headTilt: 0,
+      armR: 0,
+      elbowR: 0,
+      armL: 0,
+      elbowL: 0,
+      rod: -3 * settle + swing * 1.5 * amp,
+      phase: st.phaseW,
+      stepAmp: amp
+    };
+    const built = buildRig(pose);
+    game.rigPose = pose;
+    game.rigMatrices = built.matrices;
+    game.rigTip = built.tipScreen;
+    if (remaining < 0.3) {
+      st.offsetX = 0;
+      game.stow = null;
+      game.hangingFish = null;
+      game.rigPose = null;
+      game.rigMatrices = null;
+      game.rigTip = null;
+      setState("idle");
+    }
+  }
 }
 
 // Геометрия мини-игры «рыбка в белой зоне» (панель в нижней части экрана)
@@ -2696,23 +2937,23 @@ function drawPier() {
   ctx.fillStyle = "rgba(255,255,255,0.2)";
   ctx.fillRect(buoyX, buoyY - 3, 2, 4);
 
-  // --- ведро на настиле (объёмное 3D) ---
+  // --- ведро на настиле (объёмное 3D, увеличенное) ---
   const bucketX = 116;
   const bucketBaseY = deckTop + 3;
-  const bucketTopY = bucketBaseY - 27;
-  const bTopRx = 16, bTopRy = 5;
-  const bBotRx = 11.5, bBotRy = 3.8;
+  const bucketTopY = bucketBaseY - 36;
+  const bTopRx = 21, bTopRy = 6.4;
+  const bBotRx = 15, bBotRy = 4.6;
   // тень на настиле (солнце справа — тень уходит влево)
-  const bShadow = ctx.createLinearGradient(bucketX + 4, 0, bucketX - 36, 0);
+  const bShadow = ctx.createLinearGradient(bucketX + 4, 0, bucketX - 42, 0);
   bShadow.addColorStop(0, "rgba(8, 14, 20, 0.36)");
   bShadow.addColorStop(1, "rgba(8, 14, 20, 0)");
   ctx.fillStyle = bShadow;
   ctx.beginPath();
-  ctx.ellipse(bucketX - 14, bucketBaseY + 1, 24, 4.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(bucketX - 16, bucketBaseY + 1, 30, 5.6, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.fillStyle = "rgba(8, 12, 16, 0.35)";
   ctx.beginPath();
-  ctx.ellipse(bucketX + 1, bucketBaseY + 0.5, 12.5, 3.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(bucketX + 1, bucketBaseY + 0.5, 16, 4.4, 0, 0, Math.PI * 2);
   ctx.fill();
   // корпус-усечённый цилиндр
   const bodyGrad = ctx.createLinearGradient(bucketX - bTopRx, 0, bucketX + bTopRx, 0);
@@ -2739,7 +2980,7 @@ function drawPier() {
     ctx.stroke();
   }
   // металлические обручи
-  for (const [hy, k] of [[bucketTopY + 7, 1], [bucketBaseY - 6, 0.82]]) {
+  for (const [hy, k] of [[bucketTopY + 9, 1], [bucketBaseY - 8, 0.82]]) {
     const rx = bTopRx * k, ry = bTopRy * k;
     ctx.strokeStyle = "#2f353c";
     ctx.lineWidth = 2.4;
@@ -2791,26 +3032,26 @@ function drawPier() {
   waterGrad.addColorStop(1, "#7cc4e8");
   ctx.fillStyle = waterGrad;
   ctx.beginPath();
-  ctx.ellipse(bucketX, bucketTopY + 1.6, bTopRx - 2.6, bTopRy - 1.6, 0, 0, Math.PI * 2);
+  ctx.ellipse(bucketX, bucketTopY + 1.8, bTopRx - 3.2, bTopRy - 1.8, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.strokeStyle = "rgba(235, 250, 255, 0.65)";
   ctx.lineWidth = 1.2;
   ctx.beginPath();
-  ctx.ellipse(bucketX + 3, bucketTopY + 1.2, 5.5, 1.2, -0.12, 0, Math.PI);
+  ctx.ellipse(bucketX + 4, bucketTopY + 1.4, 7, 1.5, -0.12, 0, Math.PI);
   ctx.stroke();
   // дужка ведра с ушками
   ctx.strokeStyle = "#262d35";
-  ctx.lineWidth = 2.6;
+  ctx.lineWidth = 2.8;
   ctx.lineCap = "round";
   ctx.beginPath();
   ctx.moveTo(bucketX - bTopRx + 1, bucketTopY - 1);
-  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 24, bucketX + bTopRx - 1, bucketTopY - 1);
+  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 31, bucketX + bTopRx - 1, bucketTopY - 1);
   ctx.stroke();
   ctx.strokeStyle = "rgba(190, 205, 220, 0.55)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(bucketX - bTopRx + 2, bucketTopY - 2.4);
-  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 25.4, bucketX + bTopRx - 2, bucketTopY - 2.4);
+  ctx.quadraticCurveTo(bucketX - 2, bucketTopY - 32.4, bucketX + bTopRx - 2, bucketTopY - 2.4);
   ctx.stroke();
   ctx.lineCap = "butt";
   for (const sx of [bucketX - bTopRx + 1, bucketX + bTopRx - 1]) {
@@ -3620,6 +3861,7 @@ function drawFishMinigame() {
 function drawHangingFish() {
   const hf = game.hangingFish;
   if (!hf || (game.state !== "result" && game.state !== "idle")) return;
+  if (game.stow && game.stow.taken) return; // рыбку уже сняли с крючка
   const tip = rodTip();
   const lift = Math.min(1, hf.t / 0.45);
   const ease = 1 - Math.pow(1 - lift, 3);
@@ -3660,6 +3902,44 @@ function drawHangingFish() {
     drawFishIcon(0, 0, w, h, hf.color, 1, 0, 0);
   }
   ctx.restore();
+}
+
+// Рыбка в руках / при броске в ведро + всплеск в ведре
+function drawStowOverlay() {
+  const st = game.stow;
+  const hf = game.hangingFish;
+  if (st && st.taken && hf) {
+    const alpha = st.fishAlpha == null ? 1 : st.fishAlpha;
+    if (alpha > 0.02) {
+      const scale = st.fishScale == null ? 1 : st.fishScale;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+      drawFishIcon(st.fishX, st.fishY, 80 * scale, 44 * scale, hf.color, 1, st.fishRot || 0, 0);
+      ctx.restore();
+    }
+  }
+  if (game.bucketSplash > 0) {
+    const bp = bucketMouthPoint();
+    const p = 1 - Math.max(0, Math.min(1, game.bucketSplash / 0.5));
+    ctx.save();
+    ctx.strokeStyle = `rgba(230, 248, 255, ${(0.8 * (1 - p)).toFixed(3)})`;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(bp.x, bp.y, 5 + 15 * p, 2 + 5 * p, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(bp.x, bp.y - 1, 2 + 8 * p, 1 + 2.8 * p, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.fillStyle = `rgba(225, 246, 255, ${(0.75 * (1 - p)).toFixed(3)})`;
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI * 0.9 + i * Math.PI * 0.2;
+      const d = 4 + 20 * p;
+      ctx.beginPath();
+      ctx.arc(bp.x + Math.cos(a) * d, bp.y - 2 + Math.sin(a) * d, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
 }
 
 function drawHud() {
@@ -3777,6 +4057,7 @@ function render() {
   }
 
   drawHangingFish();
+  drawStowOverlay();
   drawBobber();
   drawFishMinigame();
   drawHud();
