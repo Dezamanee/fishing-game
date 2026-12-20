@@ -2273,37 +2273,172 @@ function drawShopScene() {
   ctx.fillStyle = "rgba(255, 232, 190, 0.35)";
   ctx.fillRect(940, 469, 334, 3);
 
-  // касса
-  const regX = 1066;
-  ctx.fillStyle = "#3d454e";
-  roundRect(regX, 430, 88, 40, 6);
-  ctx.fill();
-  ctx.strokeStyle = "#1f252b";
-  ctx.lineWidth = 2.5;
-  roundRect(regX, 430, 88, 40, 6);
-  ctx.stroke();
-  ctx.fillStyle = "#b9cbc0";
-  roundRect(regX + 8, 436, 44, 16, 3);
-  ctx.fill();
-  ctx.fillStyle = "#203228";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "bold 10px Segoe UI, Arial";
+  // Объёмная 3D-касса на столешнице (стоит справа, товары кладутся левее неё)
+  const regX = 1076, regY = 442, regW = 112, regH = 30;
   const regSum = sp ? (shopPlacedTotal(sp) || sp.saleTotal || 0) : 0;
-  ctx.fillText(`${regSum} ₽`, regX + 30, 445);
-  ctx.textBaseline = "alphabetic";
-  // клавиши кассы
-  for (let ry = 0; ry < 2; ry++) {
-    for (let rx = 0; rx < 4; rx++) {
-      ctx.fillStyle = "#89949f";
-      ctx.fillRect(regX + 6 + rx * 9, 455 + ry * 6, 6, 4);
+  ctx.save();
+  // тень на столешнице
+  ctx.fillStyle = "rgba(16, 10, 6, 0.35)";
+  ctx.beginPath();
+  ctx.ellipse(regX + regW / 2 + 7, regY + regH + 2, regW * 0.58, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // правая боковая грань корпуса
+  ctx.fillStyle = "#1f262d";
+  ctx.strokeStyle = "#11161b";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(regX + regW, regY + 4);
+  ctx.lineTo(regX + regW + 14, regY - 5);
+  ctx.lineTo(regX + regW + 14, regY + regH - 11);
+  ctx.lineTo(regX + regW, regY + regH);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // верхняя грань корпуса
+  ctx.fillStyle = "#4d5863";
+  ctx.beginPath();
+  ctx.moveTo(regX, regY);
+  ctx.lineTo(regX + 14, regY - 9);
+  ctx.lineTo(regX + regW + 14, regY - 9);
+  ctx.lineTo(regX + regW, regY);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // передняя панель с денежным ящиком
+  const regGrad = ctx.createLinearGradient(0, regY, 0, regY + regH);
+  regGrad.addColorStop(0, "#46525e");
+  regGrad.addColorStop(0.45, "#333e48");
+  regGrad.addColorStop(1, "#242c33");
+  ctx.fillStyle = regGrad;
+  roundRect(regX, regY, regW, regH, 4);
+  ctx.fill();
+  ctx.strokeStyle = "#11161b";
+  ctx.lineWidth = 2.2;
+  roundRect(regX, regY, regW, regH, 4);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
+  ctx.fillRect(regX + 5, regY + 3, regW - 10, 2);
+  // линия денежного ящика
+  ctx.strokeStyle = "rgba(10, 14, 18, 0.75)";
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.moveTo(regX + 5, regY + 15);
+  ctx.lineTo(regX + regW - 5, regY + 15);
+  ctx.stroke();
+  ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
+  ctx.fillRect(regX + 5, regY + 17, regW - 10, 1);
+  // утопленная ручка-выемка ящика
+  ctx.fillStyle = "#151b21";
+  roundRect(regX + 36, regY + 8, 40, 5, 2.5);
+  ctx.fill();
+  ctx.fillStyle = "#6c7b88";
+  roundRect(regX + 39, regY + 9, 34, 2, 1);
+  ctx.fill();
+  // замочная скважина
+  ctx.fillStyle = "#c7a45a";
+  ctx.beginPath();
+  ctx.arc(regX + 97, regY + 9, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#2a2014";
+  ctx.fillRect(regX + 96, regY + 9, 2, 5);
+  // клавиатура на наклонной верхней грани (в перспективе)
+  ctx.fillStyle = "#1b2228";
+  ctx.beginPath();
+  ctx.moveTo(regX + 20, regY - 6);
+  ctx.lineTo(regX + 74, regY - 6);
+  ctx.lineTo(regX + 82, regY - 1);
+  ctx.lineTo(regX + 12, regY - 1);
+  ctx.closePath();
+  ctx.fill();
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 5; c++) {
+      const kx = regX + 17 + c * 11 + r * 1.5;
+      const ky = regY - 5.5 + r * 1.7;
+      ctx.fillStyle = (c === 4 && r === 0) ? "#c77b4a" : "#8d9aa6";
+      ctx.beginPath();
+      ctx.moveTo(kx, ky);
+      ctx.lineTo(kx + 7, ky);
+      ctx.lineTo(kx + 9, ky + 1.2);
+      ctx.lineTo(kx + 2, ky + 1.2);
+      ctx.closePath();
+      ctx.fill();
     }
   }
-  ctx.fillStyle = "#2c3238";
-  roundRect(regX + 56, 438, 26, 14, 2);
+  // поднятый дисплей с суммой (наклонный экран в объёме)
+  ctx.fillStyle = "#1a2026";
+  ctx.strokeStyle = "#0d1115";
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(regX + 6, 412);
+  ctx.lineTo(regX + 58, 405);
+  ctx.lineTo(regX + 65, 399);
+  ctx.lineTo(regX + 13, 406);
+  ctx.closePath();
   ctx.fill();
-  ctx.fillStyle = "#c9d6cf";
-  ctx.fillRect(regX + 59, 441, 20, 5);
+  ctx.stroke();
+  ctx.fillStyle = "#2c353e";
+  ctx.beginPath();
+  ctx.moveTo(regX + 58, 405);
+  ctx.lineTo(regX + 65, 399);
+  ctx.lineTo(regX + 63, 426);
+  ctx.lineTo(regX + 56, 432);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  const dispGrad = ctx.createLinearGradient(regX + 8, 411, regX + 58, 431);
+  dispGrad.addColorStop(0, "#314145");
+  dispGrad.addColorStop(1, "#19242a");
+  ctx.fillStyle = dispGrad;
+  ctx.beginPath();
+  ctx.moveTo(regX + 7, 412);
+  ctx.lineTo(regX + 57, 406);
+  ctx.lineTo(regX + 56, 431);
+  ctx.lineTo(regX + 8, 438);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = "#9fe08a";
+  ctx.beginPath();
+  ctx.moveTo(regX + 11, 414.5);
+  ctx.lineTo(regX + 53, 409.5);
+  ctx.lineTo(regX + 52.5, 427.5);
+  ctx.lineTo(regX + 11.5, 433.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.3)";
+  ctx.beginPath();
+  ctx.moveTo(regX + 12, 415);
+  ctx.lineTo(regX + 26, 413.5);
+  ctx.lineTo(regX + 16, 432);
+  ctx.lineTo(regX + 12, 432.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = "#1d3a22";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.font = "bold 10px Consolas, monospace";
+  ctx.save();
+  ctx.translate(regX + 33, 421);
+  ctx.rotate(-0.12);
+  ctx.fillText(`${regSum} ₽`, 0, 0);
+  ctx.restore();
+  ctx.font = "bold 5px Segoe UI, Arial";
+  ctx.fillText("ИТОГ", regX + 34, 431);
+  ctx.textBaseline = "alphabetic";
+  // чековый отсек справа сверху
+  ctx.fillStyle = "#2a323a";
+  roundRect(regX + 76, 427, 28, 15, 2);
+  ctx.fill();
+  ctx.strokeStyle = "#12171c";
+  ctx.lineWidth = 1.5;
+  roundRect(regX + 76, 427, 28, 15, 2);
+  ctx.stroke();
+  ctx.fillStyle = "#e8e2cf";
+  ctx.fillRect(regX + 80, 418, 18, 10);
+  ctx.fillStyle = "#9b9585";
+  ctx.fillRect(regX + 83, 421, 11, 1);
+  ctx.fillRect(regX + 83, 424, 8, 1);
+  ctx.restore();
 
   // купленные предметы, поставленные у кассы
   drawShopPlacedItems(sp);
@@ -4543,9 +4678,11 @@ function setShopGearStandPose(sp, faceScaleX) {
   sp.bucketSwing = 0;
 }
 
-const SHOP_PLACE_X = 286;
-const SHOP_PLACE_CHAIR_X = 316;
-const SHOP_STEPBACK_X = 230;
+const SHOP_PLACE_X = 280;
+// Стулья ставятся на пол слева от прилавка, рядком, не на кассу и не на столешницу
+const SHOP_CHAIR_SPOTS = [{ x: 808, y: 600 }, { x: 900, y: 600 }];
+const SHOP_CHAIR_HAND_DX = 57; // смещение кистей в глубоком наклоне от центра рыбака
+const SHOP_STEPBACK_X = 130;
 
 function shopHandAnchor(sp, pose, built) {
   const rh = rigHandPoint(pose, built.matrices);
@@ -4624,12 +4761,22 @@ function startShopPick(index) {
   game.hoverItem = -1;
 }
 
+function shopChairCount(sp) {
+  return sp.placed.filter((p) => shopItemIsChair(p.item)).length;
+}
+function shopNextChairSpot(sp) {
+  const n = shopChairCount(sp);
+  return SHOP_CHAIR_SPOTS[Math.min(n, SHOP_CHAIR_SPOTS.length - 1)];
+}
+function shopChairTargetOffset(spot) {
+  return (spot.x - SHOP_CHAIR_HAND_DX - C.fisherman.x) / C.fisherman.scale;
+}
 function shopPlaceOffset(sp, item) {
   if (shopItemIsChair(item)) {
-    const n = sp.placed.filter((p) => shopItemIsChair(p.item)).length;
-    return { x: (n % 2) * 54 - 6, y: 12 };
+    return { x: 0, y: 12 };
   }
-  const spots = [[0, 0], [24, 0], [-24, 0], [12, 15], [-12, 15], [38, 0], [-38, 0]];
+  // места на столешнице левее кассы, чтобы товары не ложились на кассу
+  const spots = [[0, 0], [14, 0], [-14, 0], [8, 12], [-10, 12], [20, 6], [-20, 6]];
   const n = sp.placed.length % spots.length;
   return { x: spots[n][0], y: spots[n][1] };
 }
@@ -4900,7 +5047,8 @@ function updateShop(dt) {
         sp.phase = "toPocket";
       } else {
         sp.phase = "carryToCounter";
-        sp.targetOffset = chair ? SHOP_PLACE_CHAIR_X : SHOP_PLACE_X;
+        const chairSpot = chair ? shopNextChairSpot(sp) : null;
+        sp.targetOffset = chair ? shopChairTargetOffset(chairSpot) : SHOP_PLACE_X;
         sp.walkLeft = sp.targetOffset < sp.offsetX;
         sp.phaseW = 0;
       }
