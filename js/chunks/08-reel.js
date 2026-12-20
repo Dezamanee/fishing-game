@@ -218,188 +218,195 @@ const ARRIVE_WALK_SPEED = 105;
 function updateArrive(dt) {
   const ar = game.arrive;
   if (!ar) return;
-  const setPose = (pose) => {
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    return built;
+  // Карта фаз: каждый переход между фазами — простая смена ar.phase
+  const ARRIVE_PHASES = {
+    walkIn: () => arriveWalkIn(dt, ar),
+    turnToBucket: () => arriveTurnToBucket(dt, ar),
+    putBucket: () => arrivePutBucket(dt, ar),
+    takeRod: () => arriveTakeRod(dt, ar),
+    walkToStand: () => arriveWalkToStand(dt, ar)
   };
+  if (typeof ar.phase === "string" && ARRIVE_PHASES[ar.phase]) ARRIVE_PHASES[ar.phase]();
+}
 
-  if (ar.phase === "walkIn") {
-    if (dt > 0) {
-      if (!rigReady()) return;
-      ar.offsetX = Math.min(ARRIVE_BUCKET_X, ar.offsetX + ARRIVE_WALK_SPEED * dt);
-      ar.phaseW += dt * 9.4;
-      ar.t += dt;
-      if (ar.offsetX >= ARRIVE_BUCKET_X - 0.001) {
-        ar.offsetX = ARRIVE_BUCKET_X;
-        ar.phase = "turnToBucket";
-        ar.t = 0;
-      }
-    }
-    if (ar.phase === "walkIn") {
-      const swing = Math.sin(ar.phaseW);
-      const settle = Math.min(1, Math.abs(ar.offsetX - ARRIVE_BUCKET_X) / 22);
-      const amp = 0.3 + 0.7 * settle;
-      const pose = {
-        offsetX: ar.offsetX,
-        facingLeft: false,
-        hipDrop: 0.9 * Math.abs(Math.cos(ar.phaseW)) * amp + 0.6,
-        lean0: 2.4,
-        bend1: 0.8,
-        bend2: 0.4,
-        headTilt: 0,
-        armR: swing * 9 * amp,
-        elbowR: -8,
-        armL: -4 + swing * 4,
-        elbowL: -10,
-        rod: ROD_BACK_DEG,
-        rodBackAngle: ROD_BACK_DEG,
-        rodOnBack: 1,
-        phase: ar.phaseW,
-        stepAmp: amp
-      };
-      const built = setPose(pose);
-      ar.handPoint = rigLeftHandPoint(pose, built.matrices);
-      ar.bucketSwing = swing * 0.06;
-    }
-    return;
-  }
+// Рыбак входит слева, несёт ведро в руке и удочку за спиной
+function arriveSetPose(pose) {
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  return built;
+}
 
-  if (ar.phase === "turnToBucket") {
-    const dur = 0.24;
-    const p = Math.min(1, ar.t / dur);
+function arriveWalkIn(dt, ar) {
+  if (dt > 0) {
+    if (!rigReady()) return;
+    ar.offsetX = Math.min(ARRIVE_BUCKET_X, ar.offsetX + ARRIVE_WALK_SPEED * dt);
+    ar.phaseW += dt * 9.4;
     ar.t += dt;
-    const e = easeInOutQuad(p);
+    if (ar.offsetX >= ARRIVE_BUCKET_X - 0.001) {
+      ar.offsetX = ARRIVE_BUCKET_X;
+      ar.phase = "turnToBucket";
+      ar.t = 0;
+    }
+  }
+  if (ar.phase === "walkIn") {
+    const swing = Math.sin(ar.phaseW);
+    const settle = Math.min(1, Math.abs(ar.offsetX - ARRIVE_BUCKET_X) / 22);
+    const amp = 0.3 + 0.7 * settle;
     const pose = {
-      offsetX: ARRIVE_BUCKET_X,
-      facingLeft: true,
-      faceScaleX: 1 - 2 * e,
-      hipDrop: 0.6,
+      offsetX: ar.offsetX,
+      facingLeft: false,
+      hipDrop: 0.9 * Math.abs(Math.cos(ar.phaseW)) * amp + 0.6,
       lean0: 2.4,
       bend1: 0.8,
       bend2: 0.4,
       headTilt: 0,
-      armR: 4,
-      elbowR: -10,
-      armL: -10,
-      elbowL: -14,
+      armR: swing * 9 * amp,
+      elbowR: -8,
+      armL: -4 + swing * 4,
+      elbowL: -10,
       rod: ROD_BACK_DEG,
       rodBackAngle: ROD_BACK_DEG,
       rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
+      phase: ar.phaseW,
+      stepAmp: amp
     };
-    const built = setPose(pose);
+    const built = arriveSetPose(pose);
     ar.handPoint = rigLeftHandPoint(pose, built.matrices);
+    ar.bucketSwing = swing * 0.06;
+  }
+}
+
+function arriveTurnToBucket(dt, ar) {
+  const dur = 0.24;
+  const p = Math.min(1, ar.t / dur);
+  ar.t += dt;
+  const e = easeInOutQuad(p);
+  const pose = {
+    offsetX: ARRIVE_BUCKET_X,
+    facingLeft: true,
+    faceScaleX: 1 - 2 * e,
+    hipDrop: 0.6,
+    lean0: 2.4,
+    bend1: 0.8,
+    bend2: 0.4,
+    headTilt: 0,
+    armR: 4,
+    elbowR: -10,
+    armL: -10,
+    elbowL: -14,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = arriveSetPose(pose);
+  ar.handPoint = rigLeftHandPoint(pose, built.matrices);
+  ar.bucketSwing = 0;
+  if (p >= 1) {
+    ar.phase = "putBucket";
+    ar.t = 0;
+  }
+}
+
+function arrivePutBucket(dt, ar) {
+  // Наклоняется и ставит ведро на настил в ту же точку, откуда брал его при уходе
+  const dur = 1.15;
+  const p = Math.min(1, ar.t / dur);
+  ar.t += dt;
+  const T1 = 0.45, T2 = 0.62;
+  let bend;
+  if (p < T1) bend = easeInOutQuad(p / T1);
+  else if (p < T2) bend = 1;
+  else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+  bend = Math.max(0, Math.min(1, bend));
+  const pose = {
+    offsetX: ARRIVE_BUCKET_X,
+    facingLeft: true,
+    hipDrop: 0.8 + 37.2 * bend,
+    lean0: 2 + 57 * bend,
+    bend1: 1 + 11 * bend,
+    bend2: 0.5 + 5.5 * bend,
+    headTilt: 4 * bend,
+    armR: 12 + 10 * bend,
+    elbowR: -10,
+    armL: -4 - 14 * bend,
+    elbowL: -10 - 20 * bend,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.05
+  };
+  const built = arriveSetPose(pose);
+  if (game.bucketTaken) {
+    const hand = rigLeftHandPoint(pose, built.matrices);
+    // в глубоком наклоне ведро в руке совпадает с местом на настиле — без скачка при постановке
+    ar.handPoint = { x: hand.x - 5 * bend, y: hand.y - 26 * bend };
     ar.bucketSwing = 0;
-    if (p >= 1) {
-      ar.phase = "putBucket";
-      ar.t = 0;
-    }
-    return;
   }
-
-  if (ar.phase === "putBucket") {
-    // Наклоняется и ставит ведро на настил в ту же точку, откуда брал его при уходе
-    const dur = 1.15;
-    const p = Math.min(1, ar.t / dur);
-    ar.t += dt;
-    const T1 = 0.45, T2 = 0.62;
-    let bend;
-    if (p < T1) bend = easeInOutQuad(p / T1);
-    else if (p < T2) bend = 1;
-    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
-    bend = Math.max(0, Math.min(1, bend));
-    const pose = {
-      offsetX: ARRIVE_BUCKET_X,
-      facingLeft: true,
-      hipDrop: 0.8 + 37.2 * bend,
-      lean0: 2 + 57 * bend,
-      bend1: 1 + 11 * bend,
-      bend2: 0.5 + 5.5 * bend,
-      headTilt: 4 * bend,
-      armR: 12 + 10 * bend,
-      elbowR: -10,
-      armL: -4 - 14 * bend,
-      elbowL: -10 - 20 * bend,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.05
-    };
-    const built = setPose(pose);
-    if (game.bucketTaken) {
-      const hand = rigLeftHandPoint(pose, built.matrices);
-      // в глубоком наклоне ведро в руке совпадает с местом на настиле — без скачка при постановке
-      ar.handPoint = { x: hand.x - 5 * bend, y: hand.y - 26 * bend };
-      ar.bucketSwing = 0;
-    }
-    if (p >= T1 && !ar.bucketPlaced) {
-      ar.bucketPlaced = true;
-      game.bucketTaken = false;
-      ar.handPoint = null;
-    }
-    if (p >= 1) {
-      ar.phase = "takeRod";
-      ar.t = 0;
-    }
-    return;
+  if (p >= T1 && !ar.bucketPlaced) {
+    ar.bucketPlaced = true;
+    game.bucketTaken = false;
+    ar.handPoint = null;
   }
-
-  if (ar.phase === "takeRod") {
-    // Разворачивается вправо и снимает удочку со спины в правую руку
-    const dur = 0.5;
-    const pRev = 1 - Math.min(1, ar.t / dur);
-    ar.t += dt;
-    const e = easeInOutQuad(pRev);
-    const sling = easeInOutQuad(Math.max(0, Math.min(1, (pRev - 0.4) / 0.6)));
-    const lift = Math.sin(Math.PI * pRev) * e;
-    const pose = {
-      offsetX: ARRIVE_BUCKET_X,
-      facingLeft: true,
-      faceScaleX: Math.cos(Math.PI * pRev),
-      hipDrop: 0.8 * e,
-      lean0: 2 * e,
-      bend1: 1 * e,
-      bend2: 0.5 * e,
-      headTilt: 0,
-      armR: 12 * e - 34 * lift,
-      elbowR: -10 * e - 26 * lift,
-      armL: -4 * e,
-      elbowL: -10 * e,
-      rod: 3 + (ROD_BACK_DEG - 3) * e,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: sling,
-      phase: 0,
-      stepAmp: 0.05
-    };
-    setPose(pose);
-    if (pRev <= 0) {
-      ar.phase = "walkToStand";
-      ar.t = 0;
-      ar.phaseW = 0;
-      ar.offsetX = ARRIVE_BUCKET_X;
-    }
-    return;
+  if (p >= 1) {
+    ar.phase = "takeRod";
+    ar.t = 0;
   }
+}
 
-  if (ar.phase === "walkToStand") {
-    // Доходит с удочкой в руке до обычного места ловли
-    if (dt > 0) {
-      ar.phaseW += dt * 9.4;
-      ar.offsetX = Math.min(0, ar.offsetX + ARRIVE_WALK_SPEED * dt);
-    }
-    computeWalkPose(ar.offsetX, ar.phaseW, false);
-    if (ar.offsetX >= -0.001) {
-      game.arrive = null;
-      game.rigPose = null;
-      game.rigMatrices = null;
-      game.rigTip = null;
-      setState("idle");
-    }
+function arriveTakeRod(dt, ar) {
+  // Разворачивается вправо и снимает удочку со спины в правую руку
+  const dur = 0.5;
+  const pRev = 1 - Math.min(1, ar.t / dur);
+  ar.t += dt;
+  const e = easeInOutQuad(pRev);
+  const sling = easeInOutQuad(Math.max(0, Math.min(1, (pRev - 0.4) / 0.6)));
+  const lift = Math.sin(Math.PI * pRev) * e;
+  const pose = {
+    offsetX: ARRIVE_BUCKET_X,
+    facingLeft: true,
+    faceScaleX: Math.cos(Math.PI * pRev),
+    hipDrop: 0.8 * e,
+    lean0: 2 * e,
+    bend1: 1 * e,
+    bend2: 0.5 * e,
+    headTilt: 0,
+    armR: 12 * e - 34 * lift,
+    elbowR: -10 * e - 26 * lift,
+    armL: -4 * e,
+    elbowL: -10 * e,
+    rod: 3 + (ROD_BACK_DEG - 3) * e,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: sling,
+    phase: 0,
+    stepAmp: 0.05
+  };
+  arriveSetPose(pose);
+  if (pRev <= 0) {
+    ar.phase = "walkToStand";
+    ar.t = 0;
+    ar.phaseW = 0;
+    ar.offsetX = ARRIVE_BUCKET_X;
+  }
+}
+
+function arriveWalkToStand(dt, ar) {
+  // Доходит с удочкой в руке до обычного места ловли
+  if (dt > 0) {
+    ar.phaseW += dt * 9.4;
+    ar.offsetX = Math.min(0, ar.offsetX + ARRIVE_WALK_SPEED * dt);
+  }
+  computeWalkPose(ar.offsetX, ar.phaseW, false);
+  if (ar.offsetX >= -0.001) {
+    game.arrive = null;
+    game.rigPose = null;
+    game.rigMatrices = null;
+    game.rigTip = null;
+    setState("idle");
   }
 }
 

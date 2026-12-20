@@ -219,75 +219,91 @@ function startStoreExit() {
 function updateStore(dt) {
   const st = game.store;
   if (!st) return;
-  if (st.phase === "enter") {
-    if (dt > 0) {
-      st.offsetX += STORE_SPEED * dt;
-      st.phaseW += dt * 9.4;
-      if (st.offsetX >= STORE_HOME_X) {
-        st.offsetX = STORE_HOME_X;
-        st.phase = "idle";
-        st.t = 0;
-        st.phaseW = 0;
-        setStoreIdlePose(st);
-      }
-    }
-    if (st.phase === "enter") setStoreWalkPose(st, false);
-  } else if (st.phase === "idle") {
-    st.t += dt;
-    setStoreIdlePose(st);
-  } else if (st.phase === "takeBag") {
-    // Берёт у продавца пакет с купленными продуктами
-    const dur = 0.95;
-    const p = Math.min(1, st.t / dur);
-    st.t += dt;
-    const T1 = 0.42, T2 = 0.6;
-    let bend;
-    if (p < T1) bend = easeInOutQuad(p / T1);
-    else if (p < T2) bend = 1;
-    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
-    bend = Math.max(0, Math.min(1, bend));
-    const pose = {
-      offsetX: st.offsetX,
-      facingLeft: false,
-      hipDrop: 0.4 + 10 * bend,
-      lean0: 1.8 + 20 * bend,
-      bend1: 0.8 + 4 * bend,
-      bend2: 0.4 + 2 * bend,
-      headTilt: 3 * bend,
-      armR: 4 - 28 * bend,
-      elbowR: -10 - 8 * bend,
-      armL: -14,
-      elbowL: -16,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setStoreRig(pose);
-    st.handPoint = rigLeftHandPoint(pose, built.matrices);
-    if (p >= T1 && !game.groceriesBag) {
-      game.groceriesBag = true;
-      st.bagTaken = true;
-    }
-    st.bagHand = st.bagTaken ? rigHandPoint(pose, built.matrices) : null;
-    if (p >= 1) {
-      st.phase = "leave";
+  // Карта фаз обычного магазина «Продукты»
+  const STORE_PHASES = {
+    enter: () => storeEnter(dt, st),
+    idle: () => storeIdle(dt, st),
+    takeBag: () => storeTakeBag(dt, st),
+    leave: () => storeLeave(dt, st)
+  };
+  if (typeof st.phase === "string" && STORE_PHASES[st.phase]) STORE_PHASES[st.phase]();
+  else if (!(st.phase in STORE_PHASES)) console.error("updateStore: неизвестная фаза", st.phase);
+}
+
+function storeEnter(dt, st) {
+  if (dt > 0) {
+    st.offsetX += STORE_SPEED * dt;
+    st.phaseW += dt * 9.4;
+    if (st.offsetX >= STORE_HOME_X) {
+      st.offsetX = STORE_HOME_X;
+      st.phase = "idle";
       st.t = 0;
       st.phaseW = 0;
-      st.doorOpen = 0;
+      setStoreIdlePose(st);
     }
-  } else if (st.phase === "leave") {
-    // Открывает дверь и выходит с пакетом покупок через проём
-    st.t += dt;
-    st.phaseW += dt * 9.4;
-    st.offsetX -= STORE_SPEED * dt;
-    st.doorOpen = interiorDoorOpenK(st.offsetX);
-    setStoreWalkPose(st, true);
-    if (st.offsetX <= DOOR_CENTER_X + 0.01) {
-      returnToVillageFromStore();
-      return;
-    }
+  }
+  if (st.phase === "enter") setStoreWalkPose(st, false);
+}
+
+function storeIdle(dt, st) {
+  st.t += dt;
+  setStoreIdlePose(st);
+}
+
+function storeTakeBag(dt, st) {
+  // Берёт у продавца пакет с купленными продуктами
+  const dur = 0.95;
+  const p = Math.min(1, st.t / dur);
+  st.t += dt;
+  const T1 = 0.42, T2 = 0.6;
+  let bend;
+  if (p < T1) bend = easeInOutQuad(p / T1);
+  else if (p < T2) bend = 1;
+  else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+  bend = Math.max(0, Math.min(1, bend));
+  const pose = {
+    offsetX: st.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + 10 * bend,
+    lean0: 1.8 + 20 * bend,
+    bend1: 0.8 + 4 * bend,
+    bend2: 0.4 + 2 * bend,
+    headTilt: 3 * bend,
+    armR: 4 - 28 * bend,
+    elbowR: -10 - 8 * bend,
+    armL: -14,
+    elbowL: -16,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setStoreRig(pose);
+  st.handPoint = rigLeftHandPoint(pose, built.matrices);
+  if (p >= T1 && !game.groceriesBag) {
+    game.groceriesBag = true;
+    st.bagTaken = true;
+  }
+  st.bagHand = st.bagTaken ? rigHandPoint(pose, built.matrices) : null;
+  if (p >= 1) {
+    st.phase = "leave";
+    st.t = 0;
+    st.phaseW = 0;
+    st.doorOpen = 0;
+  }
+}
+
+function storeLeave(dt, st) {
+  // Открывает дверь и выходит с пакетом покупок через проём
+  st.t += dt;
+  st.phaseW += dt * 9.4;
+  st.offsetX -= STORE_SPEED * dt;
+  st.doorOpen = interiorDoorOpenK(st.offsetX);
+  setStoreWalkPose(st, true);
+  if (st.offsetX <= DOOR_CENTER_X + 0.01) {
+    returnToVillageFromStore();
+    return;
   }
 }
 

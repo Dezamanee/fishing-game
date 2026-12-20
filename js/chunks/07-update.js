@@ -47,130 +47,9 @@ function update(dt) {
   const b = game.bobber;
   if (b && b.inWater) b.waterT = (b.waterT || 0) + dt;
 
-  if (game.state === "intro") {
-    updateIntro(dt);
-  } else if (game.state === "casting") {
-    if (!b.launched) {
-      // замах: ждём, пока рыбак взмахнёт удочкой
-      if (game.stateTime >= windupEndTime()) {
-        const tip = rodTip(); // в этот момент уже активен кадр «заброс»
-        const g = C.fishing.gravity;
-        const landY = C.scene.bobberY;
-        const up = rand(C.fishing.castUpMin, C.fishing.castUpMax); // скорость вверх, px/с
-        const dy = landY - tip.y;
-        // Время полёта до воды из уравнения y = y0 + vy*t + g*t^2/2
-        const flight = (up + Math.sqrt(up * up + 2 * g * dy)) / g;
-        // Куда целимся (в пределах воды) и какая нужна горизонтальная скорость,
-        // чтобы попасть туда по параболе
-        const targetX = rand(C.scene.bobberMinX, C.scene.bobberMaxX);
-        b.startX = tip.x;
-        b.startY = tip.y;
-        b.vx = (targetX - tip.x) / flight;
-        b.vy = -up;
-        b.gravity = g;
-        b.flightTime = flight;
-        b.targetX = targetX;
-        b.targetY = landY;
-        b.x = tip.x;
-        b.y = tip.y;
-        b.launched = true;
-        b.launchTime = game.stateTime;
-        b.angle = 0;
-        b.waterT = 0;
-        b.inWater = false;
-      }
-    } else {
-      // Реалистичный полёт по параболе: постоянная горизонтальная скорость,
-      // вертикальная под гравитацией; место падения — пересечение с уровнем воды.
-      // Поплавок за время полёта делает полный оборот 360° и к воде подходит вертикально.
-      const ft = game.stateTime - b.launchTime;
-      const t = Math.min(ft, b.flightTime);
-      b.x = b.startX + b.vx * t;
-      b.y = b.startY + b.vy * t + 0.5 * b.gravity * t * t;
-      const flyP = Math.min(1, ft / b.flightTime);
-      const spinP = Math.min(1, flyP / 0.82);
-      b.angle = Math.PI * 2 * easeInOutQuad(spinP);
-      if (ft >= b.flightTime) {
-        b.x = b.targetX;
-        b.y = b.targetY;
-        b.angle = 0;
-        b.inWater = true;
-        b.waterT = 0;
-        game.waitFor = rand(C.fishing.minWait, C.fishing.maxWait);
-        addRipple(b.x, b.y, 45, 0.6);
-        setState("waiting");
-      }
-    }
-  } else if (game.state === "waiting") {
-    if (game.stateTime >= game.waitFor) {
-      game.biteLeft = C.fishing.biteWindow;
-      addRipple(b.x, b.y, 55, 0.5);
-      setState("biting");
-    }
-  } else if (game.state === "biting") {
-    game.biteLeft -= dt;
-    if (game.biteLeft <= 0) {
-      showMessage("Ушла…", "#ffd08a", 1.4);
-      const bx = b ? b.x : C.scene.pierRightX + 300;
-      const by = b ? b.y : C.scene.bobberY;
-      addRipple(bx, by, 58, 0.65);
-      addRipple(bx - 10, by + 3, 36, 0.5);
-      startLostFx("missed", bx, by, pickFish().color);
-      game.reaction = { kind: "missed", t: 0, dur: 1.5 };
-      game.bobber = null;
-      setState("result");
-    }
-  } else if (game.state === "reel") {
-    updateReelGame(dt);
-  } else if (game.state === "result") {
-    const reacting = updateReaction(dt);
-    const walkingBack = reacting ? false : updateReturnWalk(dt);
-    // после возврата на место — снять рыбку с удочки и убрать её в ведро
-    if (!walkingBack && !game.stow && game.hangingFish && game.state === "result") {
-      if (rigReady()) {
-        game.stow = {
-          phase: "take",
-          t: 0,
-          taken: false,
-          offsetX: 0,
-          phaseW: 0,
-          stepAmp: 0,
-          fishX: 0,
-          fishY: 0,
-          fishRot: -Math.PI / 2,
-          fishScale: 1,
-          fishAlpha: 1,
-          dropStart: false,
-          splashDone: false,
-          fishStored: false,
-          rodDown: false
-        };
-      } else {
-        game.hangingFish = null;
-      }
-    }
-    if (game.stow) updateStow(dt);
-    if (game.state === "result" && game.stateTime > 1.6 && !game.returnWalk && !game.stow && !game.reaction) {
-      game.rigPose = null;
-      game.rigMatrices = null;
-      game.rigTip = null;
-      setState("idle");
-    }
-  } else if (game.state === "bucket") {
-    if (game.stow) updateStow(dt);
-  } else if (game.state === "leaving") {
-    updateLeave(dt);
-  } else if (game.state === "arriving") {
-    updateArrive(dt);
-  } else if (game.state === "village") {
-    updateVillage(dt);
-  } else if (game.state === "shop") {
-    updateShop(dt);
-  } else if (game.state === "store") {
-    updateStore(dt);
-  } else if (game.state === "bait") {
-    updateBait(dt);
-  }
+  // Диспетчер состояний: вместо большой лестницы if/else — карта обработчиков.
+  // Каждое состояние вызывает свою update-функцию; неизвестное состояние безопасно игнорируется.
+  STATE_UPDATERS[game.state]?.(dt);
 
   if (game.bucketSplash > 0) {
     game.bucketSplash = Math.max(0, game.bucketSplash - dt);
@@ -192,6 +71,144 @@ function update(dt) {
   game.citySlide += (cityTarget - game.citySlide) * (1 - Math.exp(-dt * 10));
   if (Math.abs(game.citySlide - cityTarget) < 0.004) game.citySlide = cityTarget;
   updateLineBend(dt, prevBob);
+}
+
+// Диспетчер состояний: { состояние: функция }
+const STATE_UPDATERS = {
+  intro: (dt) => updateIntro(dt),
+  casting: (dt) => updateCasting(dt),
+  waiting: (dt) => updateWaiting(dt),
+  biting: (dt) => updateBiting(dt),
+  reel: (dt) => updateReelGame(dt),
+  result: (dt) => updateResult(dt),
+  bucket: (dt) => { if (game.stow) updateStow(dt); },
+  leaving: (dt) => updateLeave(dt),
+  arriving: (dt) => updateArrive(dt),
+  village: (dt) => updateVillage(dt),
+  shop: (dt) => updateShop(dt),
+  store: (dt) => updateStore(dt),
+  bait: (dt) => updateBait(dt)
+};
+
+// Заброс: сначала замах, затем параболический полёт поплавка до воды
+function updateCasting(dt) {
+  const b = game.bobber;
+  if (!b) return; // без поплавка нечего летать — безопасный выход
+  if (!b.launched) {
+    // замах: ждём, пока рыбак взмахнёт удочкой
+    if (game.stateTime >= windupEndTime()) {
+      const tip = rodTip(); // в этот момент уже активен кадр «заброс»
+      const g = C.fishing.gravity;
+      const landY = C.scene.bobberY;
+      const up = rand(C.fishing.castUpMin, C.fishing.castUpMax); // скорость вверх, px/с
+      const dy = landY - tip.y;
+      // Время полёта до воды из уравнения y = y0 + vy*t + g*t^2/2
+      const flight = (up + Math.sqrt(up * up + 2 * g * dy)) / g;
+      // Куда целимся (в пределах воды) и какая нужна горизонтальная скорость,
+      // чтобы попасть туда по параболе
+      const targetX = rand(C.scene.bobberMinX, C.scene.bobberMaxX);
+      b.startX = tip.x;
+      b.startY = tip.y;
+      b.vx = (targetX - tip.x) / flight;
+      b.vy = -up;
+      b.gravity = g;
+      b.flightTime = flight;
+      b.targetX = targetX;
+      b.targetY = landY;
+      b.x = tip.x;
+      b.y = tip.y;
+      b.launched = true;
+      b.launchTime = game.stateTime;
+      b.angle = 0;
+      b.waterT = 0;
+      b.inWater = false;
+    }
+  } else {
+    // Реалистичный полёт по параболе: постоянная горизонтальная скорость,
+    // вертикальная под гравитацией; место падения — пересечение с уровнем воды.
+    // Поплавок за время полёта делает полный оборот 360° и к воде подходит вертикально.
+    const ft = game.stateTime - b.launchTime;
+    const t = Math.min(ft, b.flightTime);
+    b.x = b.startX + b.vx * t;
+    b.y = b.startY + b.vy * t + 0.5 * b.gravity * t * t;
+    const flyP = Math.min(1, ft / b.flightTime);
+    const spinP = Math.min(1, flyP / 0.82);
+    b.angle = Math.PI * 2 * easeInOutQuad(spinP);
+    if (ft >= b.flightTime) {
+      b.x = b.targetX;
+      b.y = b.targetY;
+      b.angle = 0;
+      b.inWater = true;
+      b.waterT = 0;
+      game.waitFor = rand(C.fishing.minWait, C.fishing.maxWait);
+      addRipple(b.x, b.y, 45, 0.6);
+      setState("waiting");
+    }
+  }
+}
+
+// Ожидание поклёвки: по истечении таймера начинается окно поклёвки
+function updateWaiting(dt) {
+  const b = game.bobber;
+  if (game.stateTime >= game.waitFor) {
+    game.biteLeft = C.fishing.biteWindow;
+    if (b) addRipple(b.x, b.y, 55, 0.5);
+    setState("biting");
+  }
+}
+
+// Поклёвка: если не подсекли вовремя — рыба уходит
+function updateBiting(dt) {
+  game.biteLeft -= dt;
+  if (game.biteLeft <= 0) {
+    showMessage("Ушла…", "#ffd08a", 1.4);
+    const b = game.bobber;
+    const bx = b ? b.x : C.scene.pierRightX + 300;
+    const by = b ? b.y : C.scene.bobberY;
+    addRipple(bx, by, 58, 0.65);
+    addRipple(bx - 10, by + 3, 36, 0.5);
+    startLostFx("missed", bx, by, pickFish().color);
+    game.reaction = { kind: "missed", t: 0, dur: 1.5 };
+    game.bobber = null;
+    setState("result");
+  }
+}
+
+// Результат поимки/схода: реакция, возврат на место, снятие рыбки с удочки в ведро
+function updateResult(dt) {
+  const reacting = updateReaction(dt);
+  const walkingBack = reacting ? false : updateReturnWalk(dt);
+  // после возврата на место — снять рыбку с удочки и убрать её в ведро
+  if (!walkingBack && !game.stow && game.hangingFish && game.state === "result") {
+    if (rigReady()) {
+      game.stow = {
+        phase: "take",
+        t: 0,
+        taken: false,
+        offsetX: 0,
+        phaseW: 0,
+        stepAmp: 0,
+        fishX: 0,
+        fishY: 0,
+        fishRot: -Math.PI / 2,
+        fishScale: 1,
+        fishAlpha: 1,
+        dropStart: false,
+        splashDone: false,
+        fishStored: false,
+        rodDown: false
+      };
+    } else {
+      game.hangingFish = null;
+    }
+  }
+  if (game.stow) updateStow(dt);
+  if (game.state === "result" && game.stateTime > 1.6 && !game.returnWalk && !game.stow && !game.reaction) {
+    game.rigPose = null;
+    game.rigMatrices = null;
+    game.rigTip = null;
+    setState("idle");
+  }
 }
 
 // Изгиб лески: при броске леска отстаёт от летящего поплавка (хлыст),

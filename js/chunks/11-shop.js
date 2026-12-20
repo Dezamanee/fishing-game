@@ -494,520 +494,584 @@ function startShopSell(sp) {
 function updateShop(dt) {
   const sp = game.shop;
   if (!sp) return;
+  // Карта фаз рыболовного магазина: каждый переход между фазами — просто смена sp.phase
+  const SHOP_PHASES = {
+    enter: () => shopEnter(dt, sp),
+    turnLeft: () => shopTurnLeft(dt, sp),
+    placeGear: () => shopPlaceGear(dt, sp),
+    turnRight: () => shopTurnRight(dt, sp),
+    toCounter: () => shopToCounter(dt, sp),
+    counter: () => shopCounter(dt, sp),
+    sell: () => shopSell(dt, sp),
+    sold: () => shopSold(dt, sp),
+    idle: () => shopIdle(dt, sp),
+    walkToItem: () => shopWalkToItem(dt, sp),
+    pickItem: () => shopPickItem(dt, sp),
+    toPocket: () => shopToPocket(dt, sp),
+    carryToCounter: () => shopCarryToCounter(dt, sp),
+    placeItem: () => shopPlaceItem(dt, sp),
+    stepBack: () => shopStepBack(dt, sp),
+    exitToItems: () => shopExitToItems(dt, sp),
+    exitTakeItems: () => shopExitTakeItems(dt, sp),
+    exitToGear: () => shopExitToGear(dt, sp),
+    exitTakeGear: () => shopExitTakeGear(dt, sp),
+    leave: () => shopLeave(dt, sp)
+  };
+  if (typeof sp.phase === "string" && SHOP_PHASES[sp.phase]) SHOP_PHASES[sp.phase]();
+  else if (!(sp.phase in SHOP_PHASES)) console.error("updateShop: неизвестная фаза", sp.phase);
+}
 
-  if (sp.phase === "enter") {
-    if (dt > 0) {
-      sp.offsetX += SHOP_SPEED * dt;
-      sp.phaseW += dt * 9.4;
-      if (sp.offsetX >= SHOP_HOME_X) {
-        sp.offsetX = SHOP_HOME_X;
-        sp.phase = "turnLeft";
-        sp.t = 0;
-        sp.phaseW = 0;
-      }
-    }
-    if (sp.phase === "enter") {
-      const swing = Math.sin(sp.phaseW);
-      const pose = {
-        offsetX: sp.offsetX,
-        facingLeft: false,
-        hipDrop: 0.9 * Math.abs(Math.cos(sp.phaseW)) * 0.85 + 0.4,
-        lean0: 3, bend1: 1, bend2: 0.5, headTilt: 0,
-        armR: swing * 8, elbowR: -10,
-        armL: -14 + swing * 4, elbowL: -16,
-        rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
-        phase: sp.phaseW, stepAmp: 0.85
-      };
-      const built = setShopPose(pose);
-      sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-      sp.bucketSwing = swing * 0.06;
-    } else {
-      setShopGearStandPose(sp, 1);
-    }
-  } else if (sp.phase === "turnLeft") {
-    const dur = 0.22;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    setShopGearStandPose(sp, Math.cos(Math.PI * p));
-    if (p >= 1) {
-      sp.phase = "placeGear";
-      sp.t = 0;
-    }
-  } else if (sp.phase === "placeGear") {
-    // Наклоняется к стене у входа и оставляет только удочку; ведро остаётся в руке
-    const dur = 1.0;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const T1 = 0.45, T2 = 0.62;
-    let bend;
-    if (p < T1) bend = easeInOutQuad(p / T1);
-    else if (p < T2) bend = 1;
-    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
-    bend = Math.max(0, Math.min(1, bend));
-    if (p >= T1 && !sp.gearPlaced) {
-      sp.gearPlaced = true;
-      if (game.bucketFish.length === 0) sp.bucketPlaced = true;
-    }
-    const pose = {
-      offsetX: SHOP_HOME_X,
-      facingLeft: true,
-      hipDrop: 0.4 + 20 * bend,
-      lean0: 2 + 32 * bend,
-      bend1: 1 + 7 * bend,
-      bend2: 0.5 + 3.5 * bend,
-      headTilt: 3 * bend,
-      armR: -26 - 20 * bend,
-      elbowR: -24 + 8 * bend,
-      armL: -10,
-      elbowL: -14,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    sp.bucketSwing = 0;
-    if (p >= 1) {
-      sp.phase = "turnRight";
-      sp.t = 0;
-    }
-  } else if (sp.phase === "turnRight") {
-    const dur = 0.22;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const pose = {
-      offsetX: SHOP_HOME_X,
-      facingLeft: false,
-      faceScaleX: -Math.cos(Math.PI * p),
-      hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
-      armR: 4, elbowR: -10,
-      armL: -14, elbowL: -16,
-      rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
-      phase: 0, stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    if (p >= 1) {
-      // Улов больше не продаётся автоматически: ждём клика по рыболову
-      sp.phase = "idle";
-      sp.t = 0;
-      sp.phaseW = 0;
+function shopEnter(dt, sp) {
+  if (dt > 0) {
+    sp.offsetX += SHOP_SPEED * dt;
+    sp.phaseW += dt * 9.4;
+    if (sp.offsetX >= SHOP_HOME_X) {
       sp.offsetX = SHOP_HOME_X;
-      setShopIdlePose(sp);
-    }
-  } else if (sp.phase === "toCounter") {
-    // Несёт ведро с уловом к прилавку рыбака
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    const target = SHOP_COUNTER_X;
-    if (sp.offsetX < target) sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
-    else sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
-    setShopWalkPose(sp, false);
-    if (Math.abs(sp.offsetX - target) < 0.5) {
-      sp.offsetX = target;
-      sp.phase = "counter";
+      sp.phase = "turnLeft";
       sp.t = 0;
       sp.phaseW = 0;
-      setShopIdlePose(sp);
-      if (sp.pendingSell) {
-        sp.pendingSell = false;
-        startShopSell(sp);
-      }
     }
-  } else if (sp.phase === "counter") {
-    sp.t += dt;
-    setShopIdlePose(sp);
-    // Стоит у прилавка с ведром и ждёт клика по рыболову — сам не продаёт
-  } else if (sp.phase === "sell") {
-    // Поднимает ведро к прилавку, рыболов оценивает и забирает рыбу
-    const dur = 1.6;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const lift = Math.sin(Math.PI * Math.max(0, Math.min(1, p / 0.85)));
+  }
+  if (sp.phase === "enter") {
+    const swing = Math.sin(sp.phaseW);
     const pose = {
       offsetX: sp.offsetX,
       facingLeft: false,
-      hipDrop: 0.4 + Math.sin(sp.t * 1.8) * 0.15,
-      lean0: 2 + 3 * lift,
-      bend1: 1,
-      bend2: 0.5,
-      headTilt: 3 + 3 * lift,
-      armR: 4 + 8 * lift,
-      elbowR: -10,
-      armL: -14 - 30 * lift,
-      elbowL: -16 - 16 * lift,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.03
+      hipDrop: 0.9 * Math.abs(Math.cos(sp.phaseW)) * 0.85 + 0.4,
+      lean0: 3, bend1: 1, bend2: 0.5, headTilt: 0,
+      armR: swing * 8, elbowR: -10,
+      armL: -14 + swing * 4, elbowL: -16,
+      rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
+      phase: sp.phaseW, stepAmp: 0.85
     };
     const built = setShopPose(pose);
     sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    sp.bucketSwing = Math.sin(sp.t * 5) * 0.03 * lift;
-    if (p >= 0.45 && !sp.salePaid) {
-      sp.salePaid = true;
-      game.money = (game.money || 0) + (sp.saleTotal || 0);
-      game.bucketFish = [];
-    }
-    if (p >= 1) {
-      showMessage(`Улов продан: +${sp.saleTotal || 0} ₽`, "#b8f28b", 2.2);
-      sp.phase = "stepBack";
-      sp.t = 0;
-      sp.phaseW = 0;
-    }
-  } else if (sp.phase === "sold") {
-    sp.t += dt;
+    sp.bucketSwing = swing * 0.06;
+  } else {
+    setShopGearStandPose(sp, 1);
+  }
+}
+
+function shopTurnLeft(dt, sp) {
+  const dur = 0.22;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  setShopGearStandPose(sp, Math.cos(Math.PI * p));
+  if (p >= 1) {
+    sp.phase = "placeGear";
+    sp.t = 0;
+  }
+}
+
+function shopPlaceGear(dt, sp) {
+  // Наклоняется к стене у входа и оставляет только удочку; ведро остаётся в руке
+  const dur = 1.0;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const T1 = 0.45, T2 = 0.62;
+  let bend;
+  if (p < T1) bend = easeInOutQuad(p / T1);
+  else if (p < T2) bend = 1;
+  else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+  bend = Math.max(0, Math.min(1, bend));
+  if (p >= T1 && !sp.gearPlaced) {
+    sp.gearPlaced = true;
+    if (game.bucketFish.length === 0) sp.bucketPlaced = true;
+  }
+  const pose = {
+    offsetX: SHOP_HOME_X,
+    facingLeft: true,
+    hipDrop: 0.4 + 20 * bend,
+    lean0: 2 + 32 * bend,
+    bend1: 1 + 7 * bend,
+    bend2: 0.5 + 3.5 * bend,
+    headTilt: 3 * bend,
+    armR: -26 - 20 * bend,
+    elbowR: -24 + 8 * bend,
+    armL: -10,
+    elbowL: -14,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  sp.bucketSwing = 0;
+  if (p >= 1) {
+    sp.phase = "turnRight";
+    sp.t = 0;
+  }
+}
+
+function shopTurnRight(dt, sp) {
+  const dur = 0.22;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const pose = {
+    offsetX: SHOP_HOME_X,
+    facingLeft: false,
+    faceScaleX: -Math.cos(Math.PI * p),
+    hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
+    armR: 4, elbowR: -10,
+    armL: -14, elbowL: -16,
+    rod: ROD_BACK_DEG, rodBackAngle: ROD_BACK_DEG, rodOnBack: 1,
+    phase: 0, stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  if (p >= 1) {
+    // Улов больше не продаётся автоматически: ждём клика по рыболову
+    sp.phase = "idle";
+    sp.t = 0;
+    sp.phaseW = 0;
+    sp.offsetX = SHOP_HOME_X;
     setShopIdlePose(sp);
-  } else if (sp.phase === "idle") {
-    sp.t += dt;
+  }
+}
+
+function shopToCounter(dt, sp) {
+  // Несёт ведро с уловом к прилавку рыбака
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  const target = SHOP_COUNTER_X;
+  if (sp.offsetX < target) sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+  else sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+  setShopWalkPose(sp, false);
+  if (Math.abs(sp.offsetX - target) < 0.5) {
+    sp.offsetX = target;
+    sp.phase = "counter";
+    sp.t = 0;
+    sp.phaseW = 0;
     setShopIdlePose(sp);
-  } else if (sp.phase === "walkToItem") {
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    const target = sp.targetOffset;
-    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
-    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
-    setShopWalkPose(sp, sp.walkLeft);
-    if (Math.abs(sp.offsetX - target) < 0.5) {
-      sp.offsetX = target;
-      sp.phase = "pickItem";
-      sp.t = 0;
-      sp.phaseW = 0;
+    if (sp.pendingSell) {
+      sp.pendingSell = false;
+      startShopSell(sp);
     }
-  } else if (sp.phase === "pickItem") {
-    // Тянется рукой (или двумя руками к стулу) к полке и берёт предмет
-    const item = sp.items[sp.targetItem];
-    const slot = shopSlotRect(item.slot);
-    const chair = shopItemIsChair(item);
-    const dur = chair ? 1.15 : 0.9;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const up = easeInOutQuad(Math.min(1, p / 0.42));
-    const down = easeInOutQuad(Math.max(0, (p - 0.64) / 0.36));
-    const upper = slot.row === 0;
-    const pickArmR = upper ? -130 : 30;
-    const pickElbowR = -20;
-    const carryArm = chair ? -45 : -35;
-    const carryElbow = -20;
-    let armR = 5 + (pickArmR - 5) * up;
-    let elbowR = -10 + (pickElbowR + 10) * up;
+  }
+}
+
+function shopCounter(dt, sp) {
+  sp.t += dt;
+  setShopIdlePose(sp);
+  // Стоит у прилавка с ведром и ждёт клика по рыболову — сам не продаёт
+}
+
+function shopSell(dt, sp) {
+  // Поднимает ведро к прилавку, рыболов оценивает и забирает рыбу
+  const dur = 1.6;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const lift = Math.sin(Math.PI * Math.max(0, Math.min(1, p / 0.85)));
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + Math.sin(sp.t * 1.8) * 0.15,
+    lean0: 2 + 3 * lift,
+    bend1: 1,
+    bend2: 0.5,
+    headTilt: 3 + 3 * lift,
+    armR: 4 + 8 * lift,
+    elbowR: -10,
+    armL: -14 - 30 * lift,
+    elbowL: -16 - 16 * lift,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.03
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  sp.bucketSwing = Math.sin(sp.t * 5) * 0.03 * lift;
+  if (p >= 0.45 && !sp.salePaid) {
+    sp.salePaid = true;
+    game.money = (game.money || 0) + (sp.saleTotal || 0);
+    game.bucketFish = [];
+  }
+  if (p >= 1) {
+    showMessage(`Улов продан: +${sp.saleTotal || 0} ₽`, "#b8f28b", 2.2);
+    sp.phase = "stepBack";
+    sp.t = 0;
+    sp.phaseW = 0;
+  }
+}
+
+function shopSold(dt, sp) {
+  sp.t += dt;
+  setShopIdlePose(sp);
+}
+
+function shopIdle(dt, sp) {
+  sp.t += dt;
+  setShopIdlePose(sp);
+}
+
+function shopWalkToItem(dt, sp) {
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  const target = sp.targetOffset;
+  if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+  else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+  setShopWalkPose(sp, sp.walkLeft);
+  if (Math.abs(sp.offsetX - target) < 0.5) {
+    sp.offsetX = target;
+    sp.phase = "pickItem";
+    sp.t = 0;
+    sp.phaseW = 0;
+  }
+}
+
+function shopPickItem(dt, sp) {
+  // Тянется рукой (или двумя руками к стулу) к полке и берёт предмет
+  const item = sp.items[sp.targetItem];
+  if (!item) { sp.phase = "idle"; sp.t = 0; return; }
+  const slot = shopSlotRect(item.slot);
+  const chair = shopItemIsChair(item);
+  const dur = chair ? 1.15 : 0.9;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const up = easeInOutQuad(Math.min(1, p / 0.42));
+  const down = easeInOutQuad(Math.max(0, (p - 0.64) / 0.36));
+  const upper = slot.row === 0;
+  const pickArmR = upper ? -130 : 30;
+  const pickElbowR = -20;
+  const carryArm = chair ? -45 : -35;
+  const carryElbow = -20;
+  let armR = 5 + (pickArmR - 5) * up;
+  let elbowR = -10 + (pickElbowR + 10) * up;
+  if (down > 0) {
+    armR = pickArmR + (carryArm - pickArmR) * down;
+    elbowR = pickElbowR + (carryElbow - pickElbowR) * down;
+  }
+  let armL = -14;
+  let elbowL = -16;
+  if (chair) {
+    armL = -14 + (pickArmR + 14) * up;
+    elbowL = -16 + (pickElbowR + 16) * up;
     if (down > 0) {
-      armR = pickArmR + (carryArm - pickArmR) * down;
-      elbowR = pickElbowR + (carryElbow - pickElbowR) * down;
+      armL = pickArmR + (carryArm - pickArmR) * down;
+      elbowL = pickElbowR + (carryElbow - pickElbowR) * down;
     }
-    let armL = -14;
-    let elbowL = -16;
-    if (chair) {
-      armL = -14 + (pickArmR + 14) * up;
-      elbowL = -16 + (pickElbowR + 16) * up;
-      if (down > 0) {
-        armL = pickArmR + (carryArm - pickArmR) * down;
-        elbowL = pickElbowR + (carryElbow - pickElbowR) * down;
-      }
-    }
-    const pose = {
-      offsetX: sp.offsetX,
-      facingLeft: false,
-      hipDrop: 0.4 + (upper ? 0.4 : 1.6) * up * (1 - down),
-      lean0: 2 + (upper ? 4 : 3) * up * (1 - down),
-      bend1: 1 + 0.5 * up * (1 - down),
-      bend2: 0.5 + 0.3 * up * (1 - down),
-      headTilt: (upper ? -5 : 3) * up * (1 - down),
-      armR, elbowR, armL, elbowL,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    if (!sp.carried && p >= 0.48) {
-      sp.carried = item;
-      item.taken = true;
-      game.money = Math.max(0, (game.money || 0) - (item.price || 0));
-      sp.carryX = slot.cx;
-      sp.carryY = slot.y + 43;
-      sp.carryScale = shopItemScale(item, "shelf");
-      sp.carryRot = 0;
-    }
-    if (sp.carried) {
-      const offY = upper ? 22 : 0;
-      updateShopCarryPoint(sp, pose, built, dt, 0, offY * (1 - down), false);
-      const targetScale = shopItemScale(item, "carry");
-      sp.carryScale += (targetScale - sp.carryScale) * (1 - Math.exp(-dt * 10));
-    }
-    if (p >= 1) {
-      sp.t = 0;
-      if (shopItemIsSmall(item)) {
-        sp.phase = "toPocket";
-      } else {
-        sp.phase = "carryToCounter";
-        const chairSpot = chair ? shopNextChairSpot(sp) : null;
-        sp.targetOffset = chair ? shopChairTargetOffset(chairSpot) : SHOP_PLACE_X;
-        sp.walkLeft = sp.targetOffset < sp.offsetX;
-        sp.phaseW = 0;
-      }
-    }
-  } else if (sp.phase === "toPocket") {
-    // Мелкий купленный предмет (крючок, прикормка) отправляется в карман
-    const item = sp.carried;
-    const dur = 0.85;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const inK = easeInOutQuad(Math.min(1, p / 0.55));
-    const outK = easeInOutQuad(Math.max(0, (p - 0.58) / 0.42));
-    const pose = {
-      offsetX: sp.offsetX,
-      facingLeft: false,
-      hipDrop: 0.4,
-      lean0: 2,
-      bend1: 1,
-      bend2: 0.5,
-      headTilt: 3 * inK * (1 - outK),
-      armR: -35 + (-62 + 35) * inK - ((-62) + 35) * outK,
-      elbowR: -20 + (-86 + 20) * inK - ((-86) + 20) * outK,
-      armL: -14,
-      elbowL: -16,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    if (item) {
-      updateShopCarryPoint(sp, pose, built, dt, 0, 0, false);
-    }
-    if (p >= 0.58 && sp.carried) {
-      const it = sp.carried;
-      addPocketItem({ kind: it.kind, name: it.name, qty: 1 });
-      showMessage(`${it.name} — в кармане`, "#ffe2a0", 1.5);
-      sp.carried = null;
-    }
-    if (p >= 1) {
-      sp.phase = "idle";
-      sp.t = 0;
-      setShopIdlePose(sp);
-    }
-  } else if (sp.phase === "carryToCounter") {
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    const target = sp.targetOffset;
-    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
-    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
-    setShopCarryWalkPose(sp, sp.walkLeft, dt);
-    if (Math.abs(sp.offsetX - target) < 0.5) {
-      sp.offsetX = target;
-      sp.phase = "placeItem";
-      sp.t = 0;
-      sp.phaseW = 0;
-      sp.itemPlaced = false;
-      sp.placeChair = shopItemIsChair(sp.carried);
-      const off = shopPlaceOffset(sp, sp.carried);
-      sp.placeOffX = off.x;
-      sp.placeOffY = off.y;
-    }
-  } else if (sp.phase === "placeItem") {
-    // Наклоняется и физически кладёт предмет у кассы: предмет следует за рукой
-    const item = sp.carried;
-    const chair = !!sp.placeChair;
-    const dur = chair ? 1.5 : 1.35;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const inK = easeInOutQuad(Math.min(1, p / 0.4));
-    const outK = easeInOutQuad(Math.max(0, (p - 0.64) / 0.36));
-    const bend = inK * (1 - outK);
-    let armR, elbowR, armL, elbowL;
-    if (chair) {
-      armR = -45 + (-15 + 45) * bend;
-      elbowR = -20;
-      armL = -45 + (-15 + 45) * bend;
-      elbowL = -20;
+  }
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + (upper ? 0.4 : 1.6) * up * (1 - down),
+    lean0: 2 + (upper ? 4 : 3) * up * (1 - down),
+    bend1: 1 + 0.5 * up * (1 - down),
+    bend2: 0.5 + 0.3 * up * (1 - down),
+    headTilt: (upper ? -5 : 3) * up * (1 - down),
+    armR, elbowR, armL, elbowL,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  if (!sp.carried && p >= 0.48) {
+    sp.carried = item;
+    item.taken = true;
+    game.money = Math.max(0, (game.money || 0) - (item.price || 0));
+    sp.carryX = slot.cx;
+    sp.carryY = slot.y + 43;
+    sp.carryScale = shopItemScale(item, "shelf");
+    sp.carryRot = 0;
+  }
+  if (sp.carried) {
+    const offY = upper ? 22 : 0;
+    updateShopCarryPoint(sp, pose, built, dt, 0, offY * (1 - down), false);
+    const targetScale = shopItemScale(item, "carry");
+    sp.carryScale += (targetScale - sp.carryScale) * (1 - Math.exp(-dt * 10));
+  }
+  if (p >= 1) {
+    sp.t = 0;
+    if (shopItemIsSmall(item)) {
+      sp.phase = "toPocket";
     } else {
-      armR = -35 + (-15 + 35) * bend;
-      elbowR = -20;
-      armL = -14;
-      elbowL = -16;
-    }
-    const pose = {
-      offsetX: sp.offsetX,
-      facingLeft: false,
-      hipDrop: chair ? 0.4 + 49.6 * bend : 0.4 + 10 * bend,
-      lean0: chair ? 2 + 48 * bend : 2 + 24 * bend,
-      bend1: chair ? 1 + 7 * bend : 1 + 4 * bend,
-      bend2: chair ? 0.5 + 3.5 * bend : 0.5 + 2 * bend,
-      headTilt: 3 * bend,
-      armR, elbowR, armL, elbowL,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    const offX = (sp.placeOffX || 0) * inK;
-    const offY = (sp.placeOffY || 0) * inK;
-    if (item) updateShopCarryPoint(sp, pose, built, dt, offX, offY, false);
-    if (!sp.itemPlaced && p >= 0.58 && sp.carried) {
-      sp.itemPlaced = true;
-      sp.placed.push({
-        item: sp.carried,
-        x: sp.carryX,
-        y: sp.carryY,
-        scale: sp.carryScale,
-        rot: sp.carryRot || 0
-      });
-      sp.carried = null;
-    }
-    if (p >= 1) {
-      sp.phase = "stepBack";
-      sp.t = 0;
+      sp.phase = "carryToCounter";
+      const chairSpot = chair ? shopNextChairSpot(sp) : null;
+      sp.targetOffset = chair ? shopChairTargetOffset(chairSpot) : SHOP_PLACE_X;
+      sp.walkLeft = sp.targetOffset < sp.offsetX;
       sp.phaseW = 0;
     }
-  } else if (sp.phase === "stepBack") {
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    sp.offsetX = Math.max(SHOP_STEPBACK_X, sp.offsetX - SHOP_SPEED * dt);
-    setShopWalkPose(sp, true);
-    if (sp.offsetX <= SHOP_STEPBACK_X + 0.001) {
-      sp.offsetX = SHOP_STEPBACK_X;
-      sp.phase = "idle";
-      sp.t = 0;
-      sp.phaseW = 0;
-      setShopIdlePose(sp);
-    }
-  } else if (sp.phase === "exitToItems") {
-    // Идёт собирать купленные вещи
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    const target = sp.targetOffset;
-    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
-    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
-    setShopWalkPose(sp, sp.walkLeft);
-    if (Math.abs(sp.offsetX - target) < 0.5) {
-      sp.offsetX = target;
-      sp.phase = "exitTakeItems";
-      sp.t = 0;
-      sp.phaseW = 0;
-    }
-  } else if (sp.phase === "exitTakeItems") {
-    // Наклоняется, собирает все покупки в пакет
-    const dur = 1.05;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const T1 = 0.42, T2 = 0.6;
-    let bend;
-    if (p < T1) bend = easeInOutQuad(p / T1);
-    else if (p < T2) bend = 1;
-    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
-    bend = Math.max(0, Math.min(1, bend));
-    const pose = {
-      offsetX: sp.offsetX,
-      facingLeft: false,
-      hipDrop: 0.4 + 24 * bend,
-      lean0: 2 + 32 * bend,
-      bend1: 1 + 6 * bend,
-      bend2: 0.5 + 3 * bend,
-      headTilt: 3 * bend,
-      armR: 4 - 16 * bend,
-      elbowR: -16,
-      armL: -14 - 12 * bend,
-      elbowL: -16,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
-    if (p >= T1 && !sp.exitBag) {
-      sp.exitBag = true;
-      sp.bagCount = sp.placed.length;
-      sp.placed = [];
-    }
-    sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
-    if (p >= 1) beginShopExitToGear(sp);
-  } else if (sp.phase === "exitToGear") {
-    // Идёт к двери за удочкой и ведром
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    const target = sp.targetOffset;
-    if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
-    else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
-    setShopWalkPose(sp, sp.walkLeft);
-    if (Math.abs(sp.offsetX - target) < 0.5) {
-      sp.offsetX = target;
-      sp.phase = "exitTakeGear";
-      sp.t = 0;
-      sp.phaseW = 0;
-    }
-  } else if (sp.phase === "exitTakeGear") {
-    // Наклоняется у двери, берёт ведро в левую руку и вскидывает удочку на спину
-    const dur = 1.2;
-    const p = Math.min(1, sp.t / dur);
-    sp.t += dt;
-    const T1 = 0.42, T2 = 0.6;
-    let bend;
-    if (p < T1) bend = easeInOutQuad(p / T1);
-    else if (p < T2) bend = 1;
-    else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
-    bend = Math.max(0, Math.min(1, bend));
-    if (p >= T1 && !sp.gearTaken) {
-      sp.gearTaken = true;
-      sp.gearPlaced = false;
-      sp.bucketPlaced = false;
-    }
-    const straight = Math.max(0, Math.min(1, (p - T1) / (1 - T1)));
-    const pose = {
-      offsetX: sp.offsetX,
-      facingLeft: true,
-      hipDrop: 0.4 + 37.6 * bend,
-      lean0: 2 + 57 * bend,
-      bend1: 1 + 11 * bend,
-      bend2: 0.5 + 5.5 * bend,
-      headTilt: 4 * bend,
-      armR: 4 + 18 * bend,
-      elbowR: -10,
-      armL: -14 - 4 * bend,
-      elbowL: -16 - 14 * bend,
-      rod: ROD_BACK_DEG,
-      rodBackAngle: ROD_BACK_DEG,
-      rodOnBack: sp.gearTaken ? Math.min(1, 0.12 + 0.88 * straight) : 1,
-      phase: 0,
-      stepAmp: 0.04
-    };
-    const built = setShopPose(pose);
-    if (!sp.bucketPlaced) {
-      const hand = rigLeftHandPoint(pose, built.matrices);
-      sp.bucketHand = sp.gearTaken ? { x: hand.x, y: hand.y - 20 * bend } : null;
-      sp.bucketSwing = 0;
-    } else {
-      sp.bucketHand = null;
-    }
-    sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
-    if (p >= 1) {
-      sp.phase = "leave";
-      sp.t = 0;
-      sp.phaseW = 0;
-      sp.doorOpen = 0;
-    }
-  } else if (sp.phase === "leave") {
-    // Открывает дверь и выходит с вещами и покупками через проём
-    sp.t += dt;
-    sp.phaseW += dt * 9.4;
-    sp.offsetX -= SHOP_SPEED * dt;
-    sp.doorOpen = interiorDoorOpenK(sp.offsetX);
-    setShopWalkPose(sp, true);
-    if (sp.offsetX <= DOOR_CENTER_X + 0.01) {
-      returnToVillageFromShop();
-      return;
-    }
+  }
+}
+
+function shopToPocket(dt, sp) {
+  // Мелкий купленный предмет (крючок, прикормка) отправляется в карман
+  const item = sp.carried;
+  const dur = 0.85;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const inK = easeInOutQuad(Math.min(1, p / 0.55));
+  const outK = easeInOutQuad(Math.max(0, (p - 0.58) / 0.42));
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4,
+    lean0: 2,
+    bend1: 1,
+    bend2: 0.5,
+    headTilt: 3 * inK * (1 - outK),
+    armR: -35 + (-62 + 35) * inK - ((-62) + 35) * outK,
+    elbowR: -20 + (-86 + 20) * inK - ((-86) + 20) * outK,
+    armL: -14,
+    elbowL: -16,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  if (item) {
+    updateShopCarryPoint(sp, pose, built, dt, 0, 0, false);
+  }
+  if (p >= 0.58 && sp.carried) {
+    const it = sp.carried;
+    addPocketItem({ kind: it.kind, name: it.name, qty: 1 });
+    showMessage(`${it.name} — в кармане`, "#ffe2a0", 1.5);
+    sp.carried = null;
+  }
+  if (p >= 1) {
+    sp.phase = "idle";
+    sp.t = 0;
+    setShopIdlePose(sp);
+  }
+}
+
+function shopCarryToCounter(dt, sp) {
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  const target = sp.targetOffset;
+  if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+  else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+  setShopCarryWalkPose(sp, sp.walkLeft, dt);
+  if (Math.abs(sp.offsetX - target) < 0.5) {
+    sp.offsetX = target;
+    sp.phase = "placeItem";
+    sp.t = 0;
+    sp.phaseW = 0;
+    sp.itemPlaced = false;
+    sp.placeChair = shopItemIsChair(sp.carried);
+    const off = shopPlaceOffset(sp, sp.carried);
+    sp.placeOffX = off.x;
+    sp.placeOffY = off.y;
+  }
+}
+
+function shopPlaceItem(dt, sp) {
+  // Наклоняется и физически кладёт предмет у кассы: предмет следует за рукой
+  const item = sp.carried;
+  const chair = !!sp.placeChair;
+  const dur = chair ? 1.5 : 1.35;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const inK = easeInOutQuad(Math.min(1, p / 0.4));
+  const outK = easeInOutQuad(Math.max(0, (p - 0.64) / 0.36));
+  const bend = inK * (1 - outK);
+  let armR, elbowR, armL, elbowL;
+  if (chair) {
+    armR = -45 + (-15 + 45) * bend;
+    elbowR = -20;
+    armL = -45 + (-15 + 45) * bend;
+    elbowL = -20;
+  } else {
+    armR = -35 + (-15 + 35) * bend;
+    elbowR = -20;
+    armL = -14;
+    elbowL = -16;
+  }
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: false,
+    hipDrop: chair ? 0.4 + 49.6 * bend : 0.4 + 10 * bend,
+    lean0: chair ? 2 + 48 * bend : 2 + 24 * bend,
+    bend1: chair ? 1 + 7 * bend : 1 + 4 * bend,
+    bend2: chair ? 0.5 + 3.5 * bend : 0.5 + 2 * bend,
+    headTilt: 3 * bend,
+    armR, elbowR, armL, elbowL,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  const offX = (sp.placeOffX || 0) * inK;
+  const offY = (sp.placeOffY || 0) * inK;
+  if (item) updateShopCarryPoint(sp, pose, built, dt, offX, offY, false);
+  if (!sp.itemPlaced && p >= 0.58 && sp.carried) {
+    sp.itemPlaced = true;
+    sp.placed.push({
+      item: sp.carried,
+      x: sp.carryX,
+      y: sp.carryY,
+      scale: sp.carryScale,
+      rot: sp.carryRot || 0
+    });
+    sp.carried = null;
+  }
+  if (p >= 1) {
+    sp.phase = "stepBack";
+    sp.t = 0;
+    sp.phaseW = 0;
+  }
+}
+
+function shopStepBack(dt, sp) {
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  sp.offsetX = Math.max(SHOP_STEPBACK_X, sp.offsetX - SHOP_SPEED * dt);
+  setShopWalkPose(sp, true);
+  if (sp.offsetX <= SHOP_STEPBACK_X + 0.001) {
+    sp.offsetX = SHOP_STEPBACK_X;
+    sp.phase = "idle";
+    sp.t = 0;
+    sp.phaseW = 0;
+    setShopIdlePose(sp);
+  }
+}
+
+function shopExitToItems(dt, sp) {
+  // Идёт собирать купленные вещи
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  const target = sp.targetOffset;
+  if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+  else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+  setShopWalkPose(sp, sp.walkLeft);
+  if (Math.abs(sp.offsetX - target) < 0.5) {
+    sp.offsetX = target;
+    sp.phase = "exitTakeItems";
+    sp.t = 0;
+    sp.phaseW = 0;
+  }
+}
+
+function shopExitTakeItems(dt, sp) {
+  // Наклоняется, собирает все покупки в пакет
+  const dur = 1.05;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const T1 = 0.42, T2 = 0.6;
+  let bend;
+  if (p < T1) bend = easeInOutQuad(p / T1);
+  else if (p < T2) bend = 1;
+  else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+  bend = Math.max(0, Math.min(1, bend));
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: false,
+    hipDrop: 0.4 + 24 * bend,
+    lean0: 2 + 32 * bend,
+    bend1: 1 + 6 * bend,
+    bend2: 0.5 + 3 * bend,
+    headTilt: 3 * bend,
+    armR: 4 - 16 * bend,
+    elbowR: -16,
+    armL: -14 - 12 * bend,
+    elbowL: -16,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  sp.bucketHand = sp.bucketPlaced ? null : rigLeftHandPoint(pose, built.matrices);
+  if (p >= T1 && !sp.exitBag) {
+    sp.exitBag = true;
+    sp.bagCount = sp.placed.length;
+    sp.placed = [];
+  }
+  sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
+  if (p >= 1) beginShopExitToGear(sp);
+}
+
+function shopExitToGear(dt, sp) {
+  // Идёт к двери за удочкой и ведром
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  const target = sp.targetOffset;
+  if (sp.walkLeft) sp.offsetX = Math.max(target, sp.offsetX - SHOP_SPEED * dt);
+  else sp.offsetX = Math.min(target, sp.offsetX + SHOP_SPEED * dt);
+  setShopWalkPose(sp, sp.walkLeft);
+  if (Math.abs(sp.offsetX - target) < 0.5) {
+    sp.offsetX = target;
+    sp.phase = "exitTakeGear";
+    sp.t = 0;
+    sp.phaseW = 0;
+  }
+}
+
+function shopExitTakeGear(dt, sp) {
+  // Наклоняется у двери, берёт ведро в левую руку и вскидывает удочку на спину
+  const dur = 1.2;
+  const p = Math.min(1, sp.t / dur);
+  sp.t += dt;
+  const T1 = 0.42, T2 = 0.6;
+  let bend;
+  if (p < T1) bend = easeInOutQuad(p / T1);
+  else if (p < T2) bend = 1;
+  else bend = 1 - easeInOutQuad((p - T2) / (1 - T2));
+  bend = Math.max(0, Math.min(1, bend));
+  if (p >= T1 && !sp.gearTaken) {
+    sp.gearTaken = true;
+    sp.gearPlaced = false;
+    sp.bucketPlaced = false;
+  }
+  const straight = Math.max(0, Math.min(1, (p - T1) / (1 - T1)));
+  const pose = {
+    offsetX: sp.offsetX,
+    facingLeft: true,
+    hipDrop: 0.4 + 37.6 * bend,
+    lean0: 2 + 57 * bend,
+    bend1: 1 + 11 * bend,
+    bend2: 0.5 + 5.5 * bend,
+    headTilt: 4 * bend,
+    armR: 4 + 18 * bend,
+    elbowR: -10,
+    armL: -14 - 4 * bend,
+    elbowL: -16 - 14 * bend,
+    rod: ROD_BACK_DEG,
+    rodBackAngle: ROD_BACK_DEG,
+    rodOnBack: sp.gearTaken ? Math.min(1, 0.12 + 0.88 * straight) : 1,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = setShopPose(pose);
+  if (!sp.bucketPlaced) {
+    const hand = rigLeftHandPoint(pose, built.matrices);
+    sp.bucketHand = sp.gearTaken ? { x: hand.x, y: hand.y - 20 * bend } : null;
+    sp.bucketSwing = 0;
+  } else {
+    sp.bucketHand = null;
+  }
+  sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
+  if (p >= 1) {
+    sp.phase = "leave";
+    sp.t = 0;
+    sp.phaseW = 0;
+    sp.doorOpen = 0;
+  }
+}
+
+function shopLeave(dt, sp) {
+  // Открывает дверь и выходит с вещами и покупками через проём
+  sp.t += dt;
+  sp.phaseW += dt * 9.4;
+  sp.offsetX -= SHOP_SPEED * dt;
+  sp.doorOpen = interiorDoorOpenK(sp.offsetX);
+  setShopWalkPose(sp, true);
+  if (sp.offsetX <= DOOR_CENTER_X + 0.01) {
+    returnToVillageFromShop();
+    return;
   }
 }

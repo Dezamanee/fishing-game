@@ -57,314 +57,326 @@ function updateBait(dt) {
     }
   }
 
-  if (b.phase === "layRod") {
-    // Кладёт удочку на настил слева от себя
-    const dur = 2.0;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const T0 = 0.09, T1 = 0.59, T2 = 0.65;
-    b.rodDown = p >= T1;
-    let pose;
-    if (p < T0) {
-      pose = mixStowPose(STOW_STAND_POSE, STOW_STAND_LEFT_POSE, 0);
-      pose.faceScaleX = Math.cos(Math.PI * p / T0);
-    } else if (p < T1) {
-      pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_DEEP_LEFT_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
-    } else if (p < T2) {
-      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
-    } else {
-      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (1 - T2)));
-    }
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    if (p >= 1) {
-      b.phase = "takeBait";
-      b.t = 0;
-    }
-  } else if (b.phase === "takeBait") {
-    // Достаёт маленькое ведёрко с прикормкой
-    const dur = 0.8;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const T1 = 0.42;
-    const bend = p < T1 ? easeInOutQuad(p / T1) : 1 - easeInOutQuad((p - T1) / (1 - T1));
-    const hold = p < T1 ? 0 : easeInOutQuad((p - T1) / (1 - T1));
-    const pose = {
-      offsetX: 0,
-      facingLeft: true,
-      hipDrop: 0.4 + 16 * bend,
-      lean0: 2 + 26 * bend,
-      bend1: 1 + 6 * bend,
-      bend2: 0.5 + 3 * bend,
-      headTilt: 3 * bend,
-      armL: -10 * bend - 30 * hold,
-      elbowL: -8 * bend - 22 * hold,
-      armR: -4 * bend,
-      elbowR: -8 * bend,
-      rod: 0,
-      phase: 0,
-      stepAmp: 0.04
+  // Карта фаз прикормки
+  const BAIT_PHASES = {
+    layRod: () => baitLayRod(dt, b),
+    takeBait: () => baitTakeBait(dt, b),
+    turnRight: () => baitTurnRight(dt, b),
+    walkToWater: () => baitWalkToWater(dt, b),
+    throwStand: () => baitThrowStand(dt, b),
+    kneelDown: () => baitKneelDown(dt, b),
+    sprinkle: () => baitSprinkle(dt, b),
+    standUp: () => baitStandUp(dt, b),
+    walkBack: () => baitWalkBack(dt, b),
+    pickRod: () => baitPickRod(dt, b)
+  };
+  if (typeof b.phase === "string" && BAIT_PHASES[b.phase]) BAIT_PHASES[b.phase]();
+  else if (!(b.phase in BAIT_PHASES)) console.error("updateBait: неизвестная фаза", b.phase);
+}
+
+function baitApplyPose(pose) {
+  const built = buildRig(pose);
+  game.rigPose = pose;
+  game.rigMatrices = built.matrices;
+  game.rigTip = built.tipScreen;
+  return built;
+}
+
+function baitLayRod(dt, b) {
+  // Кладёт удочку на настил слева от себя
+  const dur = 2.0;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const T0 = 0.09, T1 = 0.59, T2 = 0.65;
+  b.rodDown = p >= T1;
+  let pose;
+  if (p < T0) {
+    pose = mixStowPose(STOW_STAND_POSE, STOW_STAND_LEFT_POSE, 0);
+    pose.faceScaleX = Math.cos(Math.PI * p / T0);
+  } else if (p < T1) {
+    pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_DEEP_LEFT_POSE, easeInOutQuad((p - T0) / (T1 - T0)));
+  } else if (p < T2) {
+    pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
+  } else {
+    pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (1 - T2)));
+  }
+  baitApplyPose(pose);
+  if (p >= 1) {
+    b.phase = "takeBait";
+    b.t = 0;
+  }
+}
+
+function baitTakeBait(dt, b) {
+  // Достаёт маленькое ведёрко с прикормкой
+  const dur = 0.8;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const T1 = 0.42;
+  const bend = p < T1 ? easeInOutQuad(p / T1) : 1 - easeInOutQuad((p - T1) / (1 - T1));
+  const hold = p < T1 ? 0 : easeInOutQuad((p - T1) / (1 - T1));
+  const pose = {
+    offsetX: 0,
+    facingLeft: true,
+    hipDrop: 0.4 + 16 * bend,
+    lean0: 2 + 26 * bend,
+    bend1: 1 + 6 * bend,
+    bend2: 0.5 + 3 * bend,
+    headTilt: 3 * bend,
+    armL: -10 * bend - 30 * hold,
+    elbowL: -8 * bend - 22 * hold,
+    armR: -4 * bend,
+    elbowR: -8 * bend,
+    rod: 0,
+    phase: 0,
+    stepAmp: 0.04
+  };
+  const built = baitApplyPose(pose);
+  if (p >= 0.35) b.tubInHand = true;
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  if (p >= 1) {
+    b.phase = "turnRight";
+    b.t = 0;
+  }
+}
+
+function baitTurnRight(dt, b) {
+  const dur = 0.22;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const pose = {
+    offsetX: 0,
+    facingLeft: false,
+    faceScaleX: -Math.cos(Math.PI * p),
+    hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
+    armL: -30, elbowL: -22, armR: -4, elbowR: -8, rod: 0,
+    phase: 0, stepAmp: 0.04
+  };
+  const built = baitApplyPose(pose);
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  if (p >= 1) {
+    b.phase = "walkToWater";
+    b.t = 0;
+    b.phaseW = 0;
+  }
+}
+
+function baitWalkToWater(dt, b) {
+  b.t += dt;
+  const target = BAIT_STAND_X;
+  const speed = 74;
+  b.offsetX = Math.min(target, b.offsetX + speed * dt);
+  const remaining = Math.abs(target - b.offsetX);
+  const settle = Math.min(1, remaining / 20);
+  const amp = 0.3 + 0.7 * settle;
+  b.phaseW += dt * 8.6;
+  const swing = Math.sin(b.phaseW);
+  const pose = {
+    offsetX: b.offsetX,
+    facingLeft: false,
+    hipDrop: 0.8 * Math.abs(Math.cos(b.phaseW)) * amp + 0.4,
+    lean0: 2.5 + 1.5 * settle,
+    bend1: 0.8, bend2: 0.4, headTilt: 0,
+    armL: -30 + swing * 2, elbowL: -22,
+    armR: -5 + swing * 4, elbowR: -9,
+    rod: 0, phase: b.phaseW, stepAmp: amp
+  };
+  const built = baitApplyPose(pose);
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  if (remaining < 0.4) {
+    b.offsetX = target;
+    b.phase = b.variant === "stand" ? "throwStand" : "kneelDown";
+    b.t = 0;
+    b.phaseW = 0;
+  }
+}
+
+function baitThrowStand(dt, b) {
+  // Вариант 1: стоя кидает прикормку в воду
+  const dur = 1.15;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  let armR, elbowR;
+  if (p < 0.34) {
+    const k = easeInOutQuad(p / 0.34);
+    armR = -5 + 45 * k;
+    elbowR = -10 - 22 * k;
+  } else if (p < 0.54) {
+    const k = easeOutCubic((p - 0.34) / 0.20);
+    armR = 40 - 120 * k;
+    elbowR = -32 - 10 * k;
+  } else {
+    const k = easeInOutQuad((p - 0.54) / 0.46);
+    armR = -80 + 50 * k;
+    elbowR = -42 + 20 * k;
+  }
+  const bodyLean = Math.sin(Math.min(1, p / 0.55) * Math.PI);
+  const pose = {
+    offsetX: BAIT_STAND_X,
+    facingLeft: false,
+    hipDrop: 1.8 + 3.5 * bodyLean,
+    lean0: 2 + 8 * bodyLean,
+    bend1: 1 + 2 * bodyLean,
+    bend2: 0.5 + 1 * bodyLean,
+    headTilt: 1.2 * bodyLean,
+    armL: -30, elbowL: -22,
+    armR, elbowR,
+    rod: 0, phase: 0, stepAmp: 0.05
+  };
+  const built = baitApplyPose(pose);
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  b.rightHand = rigHandPoint(pose, built.matrices);
+  if (!b.throwFx && p >= 0.44) {
+    b.throwFx = {
+      x0: b.rightHand.x,
+      y0: b.rightHand.y,
+      x1: 640,
+      y1: 596,
+      t: 0,
+      dur: 0.55
     };
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    if (p >= 0.35) b.tubInHand = true;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    if (p >= 1) {
-      b.phase = "turnRight";
-      b.t = 0;
-    }
-  } else if (b.phase === "turnRight") {
-    const dur = 0.22;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const pose = {
-      offsetX: 0,
-      facingLeft: false,
-      faceScaleX: -Math.cos(Math.PI * p),
-      hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5, headTilt: 0,
-      armL: -30, elbowL: -22, armR: -4, elbowR: -8, rod: 0,
-      phase: 0, stepAmp: 0.04
-    };
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    if (p >= 1) {
-      b.phase = "walkToWater";
-      b.t = 0;
-      b.phaseW = 0;
-    }
-  } else if (b.phase === "walkToWater") {
-    b.t += dt;
-    const target = BAIT_STAND_X;
-    const speed = 74;
-    b.offsetX = Math.min(target, b.offsetX + speed * dt);
-    const remaining = Math.abs(target - b.offsetX);
-    const settle = Math.min(1, remaining / 20);
-    const amp = 0.3 + 0.7 * settle;
-    b.phaseW += dt * 8.6;
-    const swing = Math.sin(b.phaseW);
-    const pose = {
-      offsetX: b.offsetX,
-      facingLeft: false,
-      hipDrop: 0.8 * Math.abs(Math.cos(b.phaseW)) * amp + 0.4,
-      lean0: 2.5 + 1.5 * settle,
-      bend1: 0.8, bend2: 0.4, headTilt: 0,
-      armL: -30 + swing * 2, elbowL: -22,
-      armR: -5 + swing * 4, elbowR: -9,
-      rod: 0, phase: b.phaseW, stepAmp: amp
-    };
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    if (remaining < 0.4) {
-      b.offsetX = target;
-      b.phase = b.variant === "stand" ? "throwStand" : "kneelDown";
-      b.t = 0;
-      b.phaseW = 0;
-    }
-  } else if (b.phase === "throwStand") {
-    // Вариант 1: стоя кидает прикормку в воду
-    const dur = 1.15;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    let armR, elbowR;
-    if (p < 0.34) {
-      const k = easeInOutQuad(p / 0.34);
-      armR = -5 + 45 * k;
-      elbowR = -10 - 22 * k;
-    } else if (p < 0.54) {
-      const k = easeOutCubic((p - 0.34) / 0.20);
-      armR = 40 - 120 * k;
-      elbowR = -32 - 10 * k;
-    } else {
-      const k = easeInOutQuad((p - 0.54) / 0.46);
-      armR = -80 + 50 * k;
-      elbowR = -42 + 20 * k;
-    }
-    const bodyLean = Math.sin(Math.min(1, p / 0.55) * Math.PI);
-    const pose = {
-      offsetX: BAIT_STAND_X,
-      facingLeft: false,
-      hipDrop: 1.8 + 3.5 * bodyLean,
-      lean0: 2 + 8 * bodyLean,
-      bend1: 1 + 2 * bodyLean,
-      bend2: 0.5 + 1 * bodyLean,
-      headTilt: 1.2 * bodyLean,
-      armL: -30, elbowL: -22,
-      armR, elbowR,
-      rod: 0, phase: 0, stepAmp: 0.05
-    };
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    b.rightHand = rigHandPoint(pose, built.matrices);
-    if (!b.throwFx && p >= 0.44) {
-      b.throwFx = {
-        x0: b.rightHand.x,
-        y0: b.rightHand.y,
-        x1: 640,
-        y1: 596,
-        t: 0,
-        dur: 0.55
-      };
-    }
-    if (p >= 1) {
-      b.tubInHand = false;
-      b.phase = "walkBack";
-      b.t = 0;
-      b.phaseW = 0;
-    }
-  } else if (b.phase === "kneelDown") {
-    // Вариант 2: встаёт на одно колено
-    const dur = 0.55;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const k = easeInOutQuad(p);
-    const standPose = {
-      offsetX: BAIT_STAND_X, facingLeft: false, hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5,
-      headTilt: 0, armL: -30, elbowL: -22, armR: -6, elbowR: -10, rod: 0,
-      phase: 0, stepAmp: 0.04, kneel: 0, footOffsetL: 0
-    };
-    const kneelPose = { ...BAIT_KNEEL_POSE, offsetX: BAIT_STAND_X };
-    const pose = mixBucketPose(standPose, kneelPose, k);
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    b.rightHand = rigHandPoint(pose, built.matrices);
-    if (p >= 1) {
-      b.phase = "sprinkle";
-      b.t = 0;
-    }
-  } else if (b.phase === "sprinkle") {
-    // Насыпает прикормку в воду с колена
-    const dur = 2.2;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const pourK = p < 0.18 ? easeInOutQuad(p / 0.18) : 1;
-    const wob = Math.sin(b.t * 7.5);
-    const pose = {
-      ...BAIT_KNEEL_POSE,
-      offsetX: BAIT_STAND_X,
-      lean0: 20 + Math.sin(b.t * 2.2) * 1.5,
-      headTilt: 8 + Math.sin(b.t * 3.1) * 1.2,
-      armL: -46 - 12 * pourK,
-      elbowL: -16 + 6 * pourK,
-      armR: -40 + wob * 8,
-      elbowR: -28 + Math.cos(b.t * 7.5) * 6
-    };
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    b.rightHand = rigHandPoint(pose, built.matrices);
-    b.tubTilt = 0.85 * pourK;
-    if (p >= 0.18 && !b.fxSpawned) {
-      b.fxSpawned = true;
-      spawnBaitFx(560, 596);
-    }
-    if (p >= 1) {
-      b.tubTilt = 0;
-      b.phase = "standUp";
-      b.t = 0;
-    }
-  } else if (b.phase === "standUp") {
-    const dur = 0.55;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const k = easeInOutQuad(p);
-    const standPose = {
-      offsetX: BAIT_STAND_X, facingLeft: false, hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5,
-      headTilt: 0, armL: -30, elbowL: -22, armR: -6, elbowR: -10, rod: 0,
-      phase: 0, stepAmp: 0.04, kneel: 0, footOffsetL: 0
-    };
-    const kneelPose = { ...BAIT_KNEEL_POSE, offsetX: BAIT_STAND_X };
-    const pose = mixBucketPose(kneelPose, standPose, k);
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    b.handPoint = rigLeftHandPoint(pose, built.matrices);
-    if (p >= 1) {
-      b.tubInHand = false;
-      b.phase = "walkBack";
-      b.t = 0;
-      b.phaseW = 0;
-    }
-  } else if (b.phase === "walkBack") {
-    b.t += dt;
-    const target = 0;
-    const speed = 76;
-    b.offsetX = Math.max(target, b.offsetX - speed * dt);
-    const remaining = Math.abs(target - b.offsetX);
-    const settle = Math.min(1, remaining / 20);
-    const amp = 0.3 + 0.7 * settle;
-    b.phaseW += dt * 8.8;
-    const swing = Math.sin(b.phaseW);
-    const pose = {
-      offsetX: b.offsetX,
-      facingLeft: true,
-      hipDrop: 0.8 * Math.abs(Math.cos(b.phaseW)) * amp + 0.4,
-      lean0: 2.5 + 1.5 * settle,
-      bend1: 0.8, bend2: 0.4, headTilt: 0,
-      armL: -8 - swing * 5, elbowL: -8,
-      armR: -6 + swing * 5, elbowR: -8,
-      rod: 0, phase: b.phaseW, stepAmp: amp
-    };
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    if (remaining < 0.4) {
-      b.offsetX = 0;
-      b.phase = "pickRod";
-      b.t = 0;
-      b.phaseW = 0;
-    }
-  } else if (b.phase === "pickRod") {
-    // Поднимает удочку и возвращается в исходную стойку
-    const dur = 2.0;
-    const p = Math.min(1, b.t / dur);
-    b.t += dt;
-    const T1 = 0.42, T2 = 0.54, T3 = 0.78;
-    b.rodDown = p < T1;
-    let pose;
-    if (p < T1) {
-      pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_DEEP_LEFT_POSE, easeInOutQuad(p / T1));
-    } else if (p < T2) {
-      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
-    } else if (p < T3) {
-      pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (T3 - T2)));
-    } else {
-      const k = easeInOutQuad((p - T3) / (1 - T3));
-      pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_STAND_POSE, k);
-      pose.faceScaleX = -Math.cos(Math.PI * k);
-    }
-    pose.offsetX = 0;
-    const built = buildRig(pose);
-    game.rigPose = pose;
-    game.rigMatrices = built.matrices;
-    game.rigTip = built.tipScreen;
-    if (p >= 1) {
-      b.rodDown = false;
-      game.bait = null;
-      game.rigPose = null;
-      game.rigMatrices = null;
-      game.rigTip = null;
-      setState("idle");
-    }
+  }
+  if (p >= 1) {
+    b.tubInHand = false;
+    b.phase = "walkBack";
+    b.t = 0;
+    b.phaseW = 0;
+  }
+}
+
+function baitKneelDown(dt, b) {
+  // Вариант 2: встаёт на одно колено
+  const dur = 0.55;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const k = easeInOutQuad(p);
+  const standPose = {
+    offsetX: BAIT_STAND_X, facingLeft: false, hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5,
+    headTilt: 0, armL: -30, elbowL: -22, armR: -6, elbowR: -10, rod: 0,
+    phase: 0, stepAmp: 0.04, kneel: 0, footOffsetL: 0
+  };
+  const kneelPose = { ...BAIT_KNEEL_POSE, offsetX: BAIT_STAND_X };
+  const pose = mixBucketPose(standPose, kneelPose, k);
+  const built = baitApplyPose(pose);
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  b.rightHand = rigHandPoint(pose, built.matrices);
+  if (p >= 1) {
+    b.phase = "sprinkle";
+    b.t = 0;
+  }
+}
+
+function baitSprinkle(dt, b) {
+  // Насыпает прикормку в воду с колена
+  const dur = 2.2;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const pourK = p < 0.18 ? easeInOutQuad(p / 0.18) : 1;
+  const wob = Math.sin(b.t * 7.5);
+  const pose = {
+    ...BAIT_KNEEL_POSE,
+    offsetX: BAIT_STAND_X,
+    lean0: 20 + Math.sin(b.t * 2.2) * 1.5,
+    headTilt: 8 + Math.sin(b.t * 3.1) * 1.2,
+    armL: -46 - 12 * pourK,
+    elbowL: -16 + 6 * pourK,
+    armR: -40 + wob * 8,
+    elbowR: -28 + Math.cos(b.t * 7.5) * 6
+  };
+  const built = baitApplyPose(pose);
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  b.rightHand = rigHandPoint(pose, built.matrices);
+  b.tubTilt = 0.85 * pourK;
+  if (p >= 0.18 && !b.fxSpawned) {
+    b.fxSpawned = true;
+    spawnBaitFx(560, 596);
+  }
+  if (p >= 1) {
+    b.tubTilt = 0;
+    b.phase = "standUp";
+    b.t = 0;
+  }
+}
+
+function baitStandUp(dt, b) {
+  const dur = 0.55;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const k = easeInOutQuad(p);
+  const standPose = {
+    offsetX: BAIT_STAND_X, facingLeft: false, hipDrop: 0.4, lean0: 2, bend1: 1, bend2: 0.5,
+    headTilt: 0, armL: -30, elbowL: -22, armR: -6, elbowR: -10, rod: 0,
+    phase: 0, stepAmp: 0.04, kneel: 0, footOffsetL: 0
+  };
+  const kneelPose = { ...BAIT_KNEEL_POSE, offsetX: BAIT_STAND_X };
+  const pose = mixBucketPose(kneelPose, standPose, k);
+  const built = baitApplyPose(pose);
+  b.handPoint = rigLeftHandPoint(pose, built.matrices);
+  if (p >= 1) {
+    b.tubInHand = false;
+    b.phase = "walkBack";
+    b.t = 0;
+    b.phaseW = 0;
+  }
+}
+
+function baitWalkBack(dt, b) {
+  b.t += dt;
+  const target = 0;
+  const speed = 76;
+  b.offsetX = Math.max(target, b.offsetX - speed * dt);
+  const remaining = Math.abs(target - b.offsetX);
+  const settle = Math.min(1, remaining / 20);
+  const amp = 0.3 + 0.7 * settle;
+  b.phaseW += dt * 8.8;
+  const swing = Math.sin(b.phaseW);
+  const pose = {
+    offsetX: b.offsetX,
+    facingLeft: true,
+    hipDrop: 0.8 * Math.abs(Math.cos(b.phaseW)) * amp + 0.4,
+    lean0: 2.5 + 1.5 * settle,
+    bend1: 0.8, bend2: 0.4, headTilt: 0,
+    armL: -8 - swing * 5, elbowL: -8,
+    armR: -6 + swing * 5, elbowR: -8,
+    rod: 0, phase: b.phaseW, stepAmp: amp
+  };
+  const built = baitApplyPose(pose);
+  if (remaining < 0.4) {
+    b.offsetX = 0;
+    b.phase = "pickRod";
+    b.t = 0;
+    b.phaseW = 0;
+  }
+}
+
+function baitPickRod(dt, b) {
+  // Поднимает удочку и возвращается в исходную стойку
+  const dur = 2.0;
+  const p = Math.min(1, b.t / dur);
+  b.t += dt;
+  const T1 = 0.42, T2 = 0.54, T3 = 0.78;
+  b.rodDown = p < T1;
+  let pose;
+  if (p < T1) {
+    pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_DEEP_LEFT_POSE, easeInOutQuad(p / T1));
+  } else if (p < T2) {
+    pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_DEEP_LEFT_POSE, 1);
+  } else if (p < T3) {
+    pose = mixStowPose(STOW_DEEP_LEFT_POSE, STOW_STAND_LEFT_POSE, easeInOutQuad((p - T2) / (T3 - T2)));
+  } else {
+    const k = easeInOutQuad((p - T3) / (1 - T3));
+    pose = mixStowPose(STOW_STAND_LEFT_POSE, STOW_STAND_POSE, k);
+    pose.faceScaleX = -Math.cos(Math.PI * k);
+  }
+  pose.offsetX = 0;
+  const built = baitApplyPose(pose);
+  if (p >= 1) {
+    b.rodDown = false;
+    game.bait = null;
+    game.rigPose = null;
+    game.rigMatrices = null;
+    game.rigTip = null;
+    setState("idle");
   }
 }
 

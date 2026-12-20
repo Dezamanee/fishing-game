@@ -113,93 +113,120 @@ function setVillageIdlePose(vl, faceScaleX, noLook) {
 function updateVillage(dt) {
   const vl = game.village;
   if (!vl) return;
+  // Карта фаз деревни
+  const VILLAGE_PHASES = {
+    enter: () => villageEnter(dt, vl),
+    turn: () => villageTurn(dt, vl),
+    idle: () => villageIdle(dt, vl),
+    leave: () => villageLeave(dt, vl),
+    toPier: () => villageToPier(dt, vl),
+    toStore: () => villageToStore(dt, vl),
+    fromStore: () => villageFromStore(dt, vl),
+    after: () => villageAfter(dt, vl)
+  };
+  if (typeof vl.phase === "string" && VILLAGE_PHASES[vl.phase]) VILLAGE_PHASES[vl.phase]();
+  else if (!(vl.phase in VILLAGE_PHASES)) console.error("updateVillage: неизвестная фаза", vl.phase);
+}
 
-  if (vl.phase === "enter") {
-    const dir = vl.fromRight ? -1 : 1;
-    if (dt > 0) {
-      vl.offsetX += dir * VILLAGE_SPEED * dt;
-      vl.phaseW += dt * 9.4;
-      const arrived = vl.fromRight ? vl.offsetX <= VILLAGE_STAND_X : vl.offsetX >= VILLAGE_STAND_X;
-      if (arrived) {
-        vl.offsetX = VILLAGE_STAND_X;
-        vl.phase = vl.fromRight ? "turn" : "idle";
-        vl.t = 0;
-      }
-    }
-    if (vl.phase === "enter") setVillageWalkPose(vl, vl.fromRight);
-    else if (vl.phase === "turn") setVillageIdlePose(vl, -1, true);
-    else setVillageIdlePose(vl);
-  } else if (vl.phase === "turn") {
-    // Пришёл из лавки справа — разворачивается лицом к указателю
-    const dur = 0.24;
-    const p = Math.min(1, vl.t / dur);
-    vl.t += dt;
-    setVillageIdlePose(vl, -Math.cos(Math.PI * p), true);
-    if (p >= 1) {
-      vl.phase = "idle";
-      vl.t = 0;
-      setVillageIdlePose(vl);
-    }
-  } else if (vl.phase === "idle") {
-    vl.t += dt;
-    setVillageIdlePose(vl);
-  } else if (vl.phase === "leave") {
-    vl.t += dt;
-    vl.offsetX += VILLAGE_SPEED * dt;
+function villageEnter(dt, vl) {
+  const dir = vl.fromRight ? -1 : 1;
+  if (dt > 0) {
+    vl.offsetX += dir * VILLAGE_SPEED * dt;
     vl.phaseW += dt * 9.4;
-    if (vl.offsetX >= VILLAGE_EXIT_X) {
-      vl.offsetX = VILLAGE_EXIT_X;
-      vl.handPoint = null;
-      game.signHover = false;
-      game.lakeSignHover = false;
-      enterShop();
-      return;
-    }
-    setVillageWalkPose(vl);
-  } else if (vl.phase === "toPier") {
-    // Уходит влево за кадр — обратно к озеру и причалу
-    vl.t += dt;
-    vl.offsetX -= VILLAGE_SPEED * dt;
-    vl.phaseW += dt * 9.4;
-    if (vl.offsetX <= VILLAGE_START_X) {
-      vl.handPoint = null;
-      game.signHover = false;
-      game.lakeSignHover = false;
-      returnToPierFromVillage();
-      return;
-    }
-    setVillageWalkPose(vl, true);
-  } else if (vl.phase === "toStore") {
-    // Идёт по улице к обычному магазину «Продукты»
-    vl.t += dt;
-    vl.offsetX += VILLAGE_SPEED * dt;
-    vl.phaseW += dt * 9.4;
-    if (vl.offsetX >= VILLAGE_STORE_X) {
-      vl.offsetX = VILLAGE_STORE_X;
-      vl.handPoint = null;
-      game.storeHover = false;
-      enterStore();
-      return;
-    }
-    setVillageWalkPose(vl, false);
-  } else if (vl.phase === "fromStore") {
-    // Выходит из обычного магазина и возвращается на главную улицу
-    vl.t += dt;
-    vl.offsetX -= VILLAGE_SPEED * dt;
-    vl.phaseW += dt * 9.4;
-    if (vl.offsetX <= VILLAGE_STAND_X) {
+    const arrived = vl.fromRight ? vl.offsetX <= VILLAGE_STAND_X : vl.offsetX >= VILLAGE_STAND_X;
+    if (arrived) {
       vl.offsetX = VILLAGE_STAND_X;
-      vl.phase = "idle";
+      vl.phase = vl.fromRight ? "turn" : "idle";
       vl.t = 0;
-      setVillageIdlePose(vl);
-      return;
     }
-    setVillageWalkPose(vl, true);
-  } else if (vl.phase === "after") {
-    game.rigPose = null;
-    game.rigMatrices = null;
-    game.rigTip = null;
   }
+  if (vl.phase === "enter") setVillageWalkPose(vl, vl.fromRight);
+  else if (vl.phase === "turn") setVillageIdlePose(vl, -1, true);
+  else setVillageIdlePose(vl);
+}
+
+function villageTurn(dt, vl) {
+  // Пришёл из лавки справа — разворачивается лицом к указателю
+  const dur = 0.24;
+  const p = Math.min(1, vl.t / dur);
+  vl.t += dt;
+  setVillageIdlePose(vl, -Math.cos(Math.PI * p), true);
+  if (p >= 1) {
+    vl.phase = "idle";
+    vl.t = 0;
+    setVillageIdlePose(vl);
+  }
+}
+
+function villageIdle(dt, vl) {
+  vl.t += dt;
+  setVillageIdlePose(vl);
+}
+
+function villageLeave(dt, vl) {
+  vl.t += dt;
+  vl.offsetX += VILLAGE_SPEED * dt;
+  vl.phaseW += dt * 9.4;
+  if (vl.offsetX >= VILLAGE_EXIT_X) {
+    vl.offsetX = VILLAGE_EXIT_X;
+    vl.handPoint = null;
+    game.signHover = false;
+    game.lakeSignHover = false;
+    enterShop();
+    return;
+  }
+  setVillageWalkPose(vl);
+}
+
+function villageToPier(dt, vl) {
+  // Уходит влево за кадр — обратно к озеру и причалу
+  vl.t += dt;
+  vl.offsetX -= VILLAGE_SPEED * dt;
+  vl.phaseW += dt * 9.4;
+  if (vl.offsetX <= VILLAGE_START_X) {
+    vl.handPoint = null;
+    game.signHover = false;
+    game.lakeSignHover = false;
+    returnToPierFromVillage();
+    return;
+  }
+  setVillageWalkPose(vl, true);
+}
+
+function villageToStore(dt, vl) {
+  // Идёт по улице к обычному магазину «Продукты»
+  vl.t += dt;
+  vl.offsetX += VILLAGE_SPEED * dt;
+  vl.phaseW += dt * 9.4;
+  if (vl.offsetX >= VILLAGE_STORE_X) {
+    vl.offsetX = VILLAGE_STORE_X;
+    vl.handPoint = null;
+    game.storeHover = false;
+    enterStore();
+    return;
+  }
+  setVillageWalkPose(vl, false);
+}
+
+function villageFromStore(dt, vl) {
+  // Выходит из обычного магазина и возвращается на главную улицу
+  vl.t += dt;
+  vl.offsetX -= VILLAGE_SPEED * dt;
+  vl.phaseW += dt * 9.4;
+  if (vl.offsetX <= VILLAGE_STAND_X) {
+    vl.offsetX = VILLAGE_STAND_X;
+    vl.phase = "idle";
+    vl.t = 0;
+    setVillageIdlePose(vl);
+    return;
+  }
+  setVillageWalkPose(vl, true);
+}
+
+function villageAfter(dt, vl) {
+  game.rigPose = null;
+  game.rigMatrices = null;
+  game.rigTip = null;
 }
 
 function startVillageLeave() {

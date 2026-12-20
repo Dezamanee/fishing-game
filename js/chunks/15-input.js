@@ -8,8 +8,18 @@ let lastTime = performance.now();
 function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
-  update(dt);
-  render();
+  // Один сбой в update/render не должен замораживать игру чёрным экраном:
+  // логируем ошибку, но всегда планируем следующий кадр.
+  try {
+    update(dt);
+  } catch (err) {
+    console.error("Ошибка в update():", err);
+  }
+  try {
+    render();
+  } catch (err) {
+    console.error("Ошибка в render():", err);
+  }
   requestAnimationFrame(loop);
 }
 
