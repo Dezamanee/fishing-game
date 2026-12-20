@@ -563,8 +563,11 @@ function finishReel(success, reason) {
   game.standX = 0;
   game.stow = null;
   game.bucketSplash = 0;
-  game.returnWalk = (r && typeof r.offsetX === "number" && Math.abs(r.offsetX) > 0.01)
-    ? { offsetX: r.offsetX, phase: 0 }
+  const retDist = r && typeof r.offsetX === "number" ? Math.abs(r.offsetX) : 0;
+  const retSpeed = (C.fishing.returnSpeed || 36);
+  const retDur = Math.max(C.fishing.returnMinTime || 1.3, retDist / retSpeed);
+  game.returnWalk = retDist > 0.01
+    ? { offsetX: r.offsetX, startOffset: r.offsetX, phase: 0, elapsed: 0, dur: retDur }
     : null;
   game.bobber = null;
   game.zoneHold = false;
@@ -2350,12 +2353,13 @@ function updateReturnWalk(dt) {
       game.rigTip = null;
       return false;
     }
-    const step = C.fishing.introSpeed * dt;
-    rw.offsetX = rw.offsetX > 0
-      ? Math.max(0, rw.offsetX - step)
-      : Math.min(0, rw.offsetX + step);
-    rw.phase += dt * 9.5;
-    if (rw.offsetX === 0) {
+    rw.elapsed = (rw.elapsed || 0) + dt;
+    const dur = Math.max(0.01, rw.dur || 1.3);
+    const u = Math.min(1, rw.elapsed / dur);
+    rw.offsetX = rw.startOffset * (1 - u);
+    rw.phase += dt * 6.2;
+    if (u >= 1) {
+      rw.offsetX = 0;
       game.returnWalk = null;
       game.rigPose = null;
       game.rigMatrices = null;
