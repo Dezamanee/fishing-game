@@ -175,7 +175,14 @@ const game = {
   shopDoorHover: false, // курсор на двери лавки
   shop: null,           // сцена магазина: { phase, offsetX, items, counterItems, carried, ... }
   hoverItem: -1,        // индекс товара под курсором в магазине
-  hoverBait: false,     // курсор на кнопке прикормки
+  hoverBait: false,     // курсор на кнопке прикормки (старая кнопка)
+  pocket: [             // мини-инвентарь в кармане: 2 ячейки для мелочей
+    { kind: "bait", name: "Прикормка", qty: 2 },
+    { kind: "hook", name: "Крючок №2", qty: 3 }
+  ],
+  pocketOpen: false,
+  hoverPocket: false,
+  pocketSlotHover: -1,
   bait: null,           // анимация прикормки: { phase, variant, t, offsetX, rodDown, tubInHand, ... }
   baitFx: null,         // эффект прикормки на воде (крошки и частицы, 60 секунд)
   rigPose: null,        // текущая поза сочленённого рыбака
@@ -2268,6 +2275,7 @@ function update(dt) {
   const prevBob = game.bobber ? { x: game.bobber.x, y: game.bobber.y } : null;
 
   updateFace(dt);
+  if (game.pocketOpen && !(game.scene === "fishing" && game.state === "idle")) closePocket();
 
   if (game.message) {
     game.message.left -= dt;
@@ -4575,6 +4583,334 @@ function drawBaitButton() {
     ctx.fillStyle = "#c9e2d2";
     ctx.fillText("клик — прикормить воду", r.x + 48, r.y + 39);
   }
+  ctx.restore();
+}
+
+// ---------- КАРМАН НА ПРИЧАЛЕ: МИНИ-ИНВЕНТАРЬ НА ДВЕ ЯЧЕЙКИ ----------
+const POCKET_PANEL = { x: 398, y: 286, w: 336, h: 206 };
+const POCKET_LOCAL = { x: 113, y: 133, w: 15, h: 17 };
+
+function pocketActive() {
+  return game.scene === "fishing" && game.state === "idle" && (game.cabinetOpen || 0) <= 0.05;
+}
+
+function pocketRect() {
+  const f = C.fisherman, fs = f.fullSheet, s = f.scale;
+  const dx = f.x - fs.anchorX * s + (game.standX || 0);
+  const dy = f.bottomY - fs.anchorY * s;
+  return {
+    x: dx + POCKET_LOCAL.x * s,
+    y: dy + POCKET_LOCAL.y * s,
+    w: POCKET_LOCAL.w * s,
+    h: POCKET_LOCAL.h * s
+  };
+}
+
+function pocketHitRect() {
+  const r = pocketRect();
+  return { x1: r.x - 8, y1: r.y - 8, x2: r.x + r.w + 8, y2: r.y + r.h + 8 };
+}
+
+function pointInPocket(pt) {
+  if (!pocketActive()) return false;
+  const r = pocketHitRect();
+  return pt.x >= r.x1 && pt.x <= r.x2 && pt.y >= r.y1 && pt.y <= r.y2;
+}
+
+function pointInPocketPanel(pt) {
+  if (!game.pocketOpen) return false;
+  const p = POCKET_PANEL;
+  return pt.x >= p.x && pt.x <= p.x + p.w && pt.y >= p.y && pt.y <= p.y + p.h;
+}
+
+function pocketSlotRect(i) {
+  const p = POCKET_PANEL, sw = 68, sh = 68;
+  return { x: p.x + 20 + i * (sw + 12), y: p.y + 44, w: sw, h: sh };
+}
+
+function pocketSlotAtPoint(pt) {
+  if (!game.pocketOpen) return -1;
+  for (let i = 0; i < 2; i++) {
+    const r = pocketSlotRect(i);
+    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+function closePocket() {
+  game.pocketOpen = false;
+  game.pocketSlotHover = -1;
+}
+
+// Добавить мелкий предмет в карман (например, купленные крючки или прикормку)
+function addPocketItem(item) {
+  if (!item) return false;
+  const qty = item.qty || 1;
+  const same = game.pocket.findIndex((it) => it && it.kind === item.kind && it.name === item.name);
+  if (same >= 0) {
+    game.pocket[same].qty += qty;
+    return true;
+  }
+  const empty = game.pocket.findIndex((it) => !it);
+  if (empty >= 0) {
+    game.pocket[empty] = { kind: item.kind, name: item.name, qty };
+    return true;
+  }
+  return false;
+}
+
+function usePocketSlot(index) {
+  const it = game.pocket[index];
+  if (!it || !it.qty) return false;
+  if (it.kind === "bait") {
+    if (game.baitFx) {
+      showMessage("Прикормка уже рассыпана в воде", "#ffd98a", 1.5);
+      return false;
+    }
+    if (game.state !== "idle" || !rigReady()) return false;
+    it.qty -= 1;
+    if (it.qty <= 0) game.pocket[index] = null;
+    closePocket();
+    startBaitAction();
+    return true;
+  }
+  if (it.kind === "hook") {
+    showMessage(`${it.name} — запасной крючок в кармане`, "#d9c79a", 1.6);
+    return true;
+  }
+  return false;
+}
+
+function drawPocketItemIcon(it, cx, cy) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  if (it.kind === "bait") {
+    ctx.fillStyle = "#c9a86b";
+    ctx.strokeStyle = "#4b341b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-10, -8);
+    ctx.quadraticCurveTo(-15, 4, -9, 12);
+    ctx.quadraticCurveTo(0, 16, 10, 12);
+    ctx.quadraticCurveTo(15, 3, 10, -8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#8f6d3d";
+    roundRect(-9, -15, 18, 7, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = "#e6d2a2";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(-8, -9);
+    ctx.quadraticCurveTo(0, -5, 8, -9);
+    ctx.stroke();
+    ctx.fillStyle = "#8b5e2f";
+    for (const [gx, gy, gr] of [[-4, 2, 1.4], [4, 1, 1.3], [1, 7, 1.5], [-5, 9, 1.1], [6, 9, 1.2]]) {
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.fillStyle = "rgba(255,240,200,0.4)";
+    ctx.beginPath();
+    ctx.ellipse(-4, 6, 2.4, 4, -0.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (it.kind === "hook") {
+    ctx.strokeStyle = "#cfd8de";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(3, -11, 3, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(3, -8);
+    ctx.lineTo(3, 6);
+    ctx.arc(-3, 6, 6, 0, Math.PI, false);
+    ctx.lineTo(-9, 2);
+    ctx.stroke();
+    ctx.strokeStyle = "#eef3f6";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-9, 2);
+    ctx.lineTo(-6, -1);
+    ctx.stroke();
+    ctx.strokeStyle = "rgba(255,255,255,0.7)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(1, -7);
+    ctx.lineTo(1, 4);
+    ctx.stroke();
+  } else {
+    ctx.fillStyle = "#a8b6be";
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawPocketOnCharacter() {
+  if (!pocketActive()) return;
+  const r = pocketRect();
+  const hot = game.hoverPocket || game.pocketOpen;
+  ctx.save();
+  if (hot) {
+    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
+    ctx.shadowBlur = 12;
+  }
+  // сам карман-накладка на рубашке
+  ctx.beginPath();
+  ctx.moveTo(r.x, r.y);
+  ctx.lineTo(r.x + r.w, r.y);
+  ctx.lineTo(r.x + r.w, r.y + r.h - 4);
+  ctx.quadraticCurveTo(r.x + r.w, r.y + r.h, r.x + r.w - 4, r.y + r.h);
+  ctx.lineTo(r.x + 4, r.y + r.h);
+  ctx.quadraticCurveTo(r.x, r.y + r.h, r.x, r.y + r.h - 4);
+  ctx.closePath();
+  ctx.fillStyle = "#6b2a22";
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = hot ? "#ffe08a" : "#361510";
+  ctx.lineWidth = hot ? 2 : 1.4;
+  ctx.stroke();
+  // клапан кармана
+  ctx.beginPath();
+  ctx.moveTo(r.x + 1, r.y + 1);
+  ctx.lineTo(r.x + r.w - 1, r.y + 1);
+  ctx.lineTo(r.x + r.w - 1, r.y + r.h * 0.32);
+  ctx.quadraticCurveTo(r.x + r.w / 2, r.y + r.h * 0.52, r.x + 1, r.y + r.h * 0.32);
+  ctx.closePath();
+  ctx.fillStyle = "#803428";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(40, 16, 12, 0.7)";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  // строчка по краю
+  ctx.strokeStyle = "rgba(230, 195, 160, 0.72)";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([1.5, 1.8]);
+  ctx.beginPath();
+  ctx.moveTo(r.x + 2.5, r.y + r.h * 0.42);
+  ctx.lineTo(r.x + 2.5, r.y + r.h - 3.5);
+  ctx.lineTo(r.x + r.w - 2.5, r.y + r.h - 3.5);
+  ctx.lineTo(r.x + r.w - 2.5, r.y + r.h * 0.42);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  // пуговица
+  ctx.fillStyle = "#e0b24a";
+  ctx.beginPath();
+  ctx.arc(r.x + r.w / 2, r.y + r.h * 0.33, Math.max(1.8, r.w * 0.075), 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#4a3218";
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  // подсказка при наведении
+  if (game.hoverPocket && !game.pocketOpen) {
+    const label = "Карман";
+    ctx.font = "bold 13px Segoe UI, Arial";
+    const tw = ctx.measureText(label).width;
+    const bx = r.x + r.w / 2 - tw / 2 - 10;
+    const by = r.y - 30;
+    ctx.fillStyle = "rgba(10, 20, 30, 0.86)";
+    roundRect(bx, by, tw + 20, 24, 7);
+    ctx.fill();
+    ctx.strokeStyle = "rgba(255, 226, 140, 0.85)";
+    ctx.lineWidth = 1.2;
+    roundRect(bx, by, tw + 20, 24, 7);
+    ctx.stroke();
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffe8b0";
+    ctx.fillText(label, r.x + r.w / 2, by + 12.5);
+    ctx.textBaseline = "alphabetic";
+  }
+  ctx.restore();
+}
+
+function drawPocketPanel() {
+  if (!game.pocketOpen || game.scene !== "fishing") return;
+  const p = POCKET_PANEL;
+  ctx.save();
+  ctx.fillStyle = "rgba(5, 12, 18, 0.4)";
+  roundRect(p.x + 5, p.y + 6, p.w, p.h, 14);
+  ctx.fill();
+  ctx.fillStyle = "rgba(16, 27, 38, 0.95)";
+  roundRect(p.x, p.y, p.w, p.h, 14);
+  ctx.fill();
+  ctx.strokeStyle = "#c89557";
+  ctx.lineWidth = 2;
+  roundRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2, 13);
+  ctx.stroke();
+  // заголовок
+  ctx.textAlign = "left";
+  ctx.font = "bold 19px Segoe UI, Arial";
+  ctx.fillStyle = "#f4e2bb";
+  ctx.fillText("Карман", p.x + 20, p.y + 30);
+  ctx.textAlign = "right";
+  ctx.font = "11px Segoe UI, Arial";
+  ctx.fillStyle = "#9fb6c3";
+  ctx.fillText("мини-инвентарь · 2 ячейки", p.x + p.w - 18, p.y + 29);
+  // две ячейки
+  for (let i = 0; i < 2; i++) {
+    const r = pocketSlotRect(i);
+    const it = game.pocket[i];
+    const hov = game.pocketSlotHover === i;
+    ctx.fillStyle = hov ? "rgba(42, 66, 80, 0.95)" : "rgba(20, 37, 49, 0.95)";
+    roundRect(r.x, r.y, r.w, r.h, 8);
+    ctx.fill();
+    ctx.strokeStyle = hov ? "#ffe08a" : "rgba(160, 125, 80, 0.7)";
+    ctx.lineWidth = hov ? 2 : 1.4;
+    roundRect(r.x, r.y, r.w, r.h, 8);
+    ctx.stroke();
+    if (it && it.qty > 0) {
+      drawPocketItemIcon(it, r.x + r.w / 2, r.y + r.h / 2 - 4);
+      if (it.qty > 1) {
+        ctx.fillStyle = "rgba(6, 14, 20, 0.85)";
+        roundRect(r.x + r.w - 26, r.y + r.h - 21, 22, 17, 6);
+        ctx.fill();
+        ctx.textAlign = "center";
+        ctx.font = "bold 11px Segoe UI, Arial";
+        ctx.fillStyle = "#ffe7ad";
+        ctx.fillText(`×${it.qty}`, r.x + r.w - 15, r.y + r.h - 9);
+      }
+      ctx.textAlign = "center";
+      ctx.font = "bold 12px Segoe UI, Arial";
+      ctx.fillStyle = "#e6f1f5";
+      ctx.fillText(it.name, r.x + r.w / 2, r.y + r.h + 16);
+    } else {
+      ctx.textAlign = "center";
+      ctx.font = "12px Segoe UI, Arial";
+      ctx.fillStyle = "rgba(170, 195, 205, 0.55)";
+      ctx.fillText("пусто", r.x + r.w / 2, r.y + r.h / 2 + 4);
+    }
+  }
+  // описание выбранного предмета справа
+  const infoX = p.x + 190;
+  const sel = game.pocketSlotHover >= 0 ? game.pocket[game.pocketSlotHover] : game.pocket.find((it) => it && it.qty > 0);
+  ctx.textAlign = "left";
+  if (sel) {
+    ctx.font = "bold 14px Segoe UI, Arial";
+    ctx.fillStyle = "#f4e2bb";
+    ctx.fillText(sel.name, infoX, p.y + 58);
+    ctx.font = "12px Segoe UI, Arial";
+    ctx.fillStyle = "#b7ccd6";
+    const lines = sel.kind === "bait"
+      ? ["Клик — взять", "прикормку и", "прикормить воду."]
+      : ["Запасной крючок.", "Уже привязан", "к удочке."];
+    lines.forEach((ln, k) => ctx.fillText(ln, infoX, p.y + 80 + k * 17));
+  } else {
+    ctx.font = "12px Segoe UI, Arial";
+    ctx.fillStyle = "#b7ccd6";
+    ctx.fillText("В кармане пусто.", infoX, p.y + 70);
+    ctx.fillText("Сюда кладутся", infoX, p.y + 90);
+    ctx.fillText("крючки и прикормка.", infoX, p.y + 108);
+  }
+  ctx.textAlign = "left";
+  ctx.font = "11px Segoe UI, Arial";
+  ctx.fillStyle = "rgba(160, 185, 195, 0.65)";
+  ctx.fillText("ESC или клик по карману — закрыть", p.x + 20, p.y + p.h - 14);
   ctx.restore();
 }
 
@@ -8532,7 +8868,7 @@ function drawHud() {
 
   // подсказка
   let hint = "";
-  if (game.state === "idle") hint = "ПРОБЕЛ или КЛИК — заброс · клик по ведру — улов";
+  if (game.state === "idle") hint = "ПРОБЕЛ/КЛИК — заброс · ведро — улов · карман на груди — предметы";
   else if (game.state === "casting") hint = "Заброс…";
   else if (game.state === "waiting") hint = "Ждём поклёвку…";
   else if (game.state === "biting") hint = "КЛЮЁТ! ПРОБЕЛ или КЛИК — подсекай!";
@@ -8588,8 +8924,6 @@ function drawHud() {
     ctx.globalAlpha = 1;
   }
 
-  drawBaitButton();
-
   // предупреждение, если графики рыбака нет
   if (!fullSheetReady && !layeredReady() && !fishermanReady) {
     ctx.textAlign = "right";
@@ -8597,6 +8931,7 @@ function drawHud() {
     ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
     ctx.fillText("Нет fisherman-body.png / fisherman-arms.png — показан силуэт-заглушка", W - 24, 36);
   }
+  if (game.pocketOpen) drawPocketPanel();
 }
 
 function roundRect(x, y, w, h, r) {
@@ -8664,6 +8999,7 @@ function render() {
     drawLineAndBobber();
   }
 
+  if (game.scene === "fishing") drawPocketOnCharacter();
   drawHangingFish();
   drawStowOverlay();
   drawCarriedBucket();
@@ -8705,7 +9041,9 @@ function canvasPoint(e) {
 function updateHover(pt) {
   const overBucket = game.scene === "fishing" && !game.bucketTaken && pointInBucket(pt) && (game.state === "idle" || bucketSeated());
   const overCity = game.scene === "fishing" && game.state === "idle" && pointInCityTab(pt);
-  const overBait = game.state === "idle" && pointInBaitButton(pt);
+  const overPocket = pointInPocket(pt);
+  const pocketSlot = pocketSlotAtPoint(pt);
+  const overPocketSlot = pocketSlot >= 0;
   const overSign = game.scene === "village" && game.state === "village" && game.village &&
     game.village.phase === "idle" && pointInShopSign(pt);
   const overLakeSign = game.scene === "village" && game.state === "village" && game.village &&
@@ -8719,18 +9057,21 @@ function updateHover(pt) {
     : !pointInCabinet(pt));
   game.hoverBucket = overBucket;
   game.cityHover = overCity;
-  game.hoverBait = overBait;
+  game.hoverBait = false;
+  game.hoverPocket = overPocket;
+  game.pocketSlotHover = pocketSlot;
   game.signHover = overSign;
   game.lakeSignHover = overLakeSign;
   game.hoverItem = -1;
   game.shopExitHover = overShopExit;
   game.shopDoorHover = overShopDoor;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overSign || overLakeSign || overShopExit || overShopDoor || overBait) ? "pointer" : "default";
+  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overSign || overLakeSign || overShopExit || overShopDoor) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape") {
-    if (shopCanExit()) startShopExit();
+    if (game.pocketOpen) closePocket();
+    else if (shopCanExit()) startShopExit();
     else closeBucketVisit();
     return;
   }
@@ -8768,10 +9109,33 @@ canvas.addEventListener("pointerdown", (e) => {
     updateHover(pt);
     return;
   }
-  if (game.state === "idle" && pointInBaitButton(pt)) {
-    startBaitAction();
-    updateHover(pt);
-    return;
+  if (game.state === "idle" && game.scene === "fishing" && (game.cabinetOpen || 0) <= 0.05) {
+    if (game.pocketOpen) {
+      const slot = pocketSlotAtPoint(pt);
+      if (slot >= 0) {
+        usePocketSlot(slot);
+        updateHover(pt);
+        return;
+      }
+      if (pointInPocket(pt)) {
+        closePocket();
+        updateHover(pt);
+        return;
+      }
+      if (!pointInPocketPanel(pt)) {
+        closePocket();
+        updateHover(pt);
+        return;
+      }
+      updateHover(pt);
+      return;
+    }
+    if (pointInPocket(pt)) {
+      game.pocketOpen = true;
+      game.pocketSlotHover = -1;
+      updateHover(pt);
+      return;
+    }
   }
   if (game.state === "idle" && pointInCityTab(pt)) {
     startCityLeave();
@@ -8811,6 +9175,8 @@ canvas.addEventListener("pointerleave", () => {
   game.shopExitHover = false;
   game.shopDoorHover = false;
   game.hoverBait = false;
+  game.hoverPocket = false;
+  game.pocketSlotHover = -1;
   canvas.style.cursor = "default";
 });
 window.addEventListener("pointerup", () => { game.zoneHold = false; });
