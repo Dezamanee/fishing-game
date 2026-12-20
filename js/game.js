@@ -3531,7 +3531,7 @@ function drawRigJoint(matrix, x, y, radius) {
   ctx.save();
   applyRigScreenBase(ctx);
   ctx.transform(matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]);
-  ctx.fillStyle = "#000000";
+  ctx.fillStyle = "#1d2327";
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, Math.PI * 2);
   ctx.fill();
@@ -3541,28 +3541,17 @@ function drawRigJoint(matrix, x, y, radius) {
 function drawRigFisherman() {
   if (!game.rigPose || !game.rigMatrices) return false;
   const M = game.rigMatrices;
+  // Порядок слоёв: ноги, дальняя рука (за корпусом), корпус, голова, удочка, ближняя рука.
+  // Дальняя рука раскрашена темнее и обведена — руки не сливаются друг с другом.
   drawRigPart(M.bootL, "boot"); drawRigPart(M.shinL, "shin"); drawRigPart(M.thighL, "thigh");
   drawRigPart(M.bootR, "boot"); drawRigPart(M.shinR, "shin"); drawRigPart(M.thighR, "thigh");
+  drawRigPart(M.lUpper, "lUpper"); drawRigPart(M.lLower, "lLower");
   drawRigPart(M.backLow, "backLow");
   drawRigPart(M.backMid, "backMid");
   drawRigPart(M.backTop, "backTop");
   drawRigPart(M.head, "head");
-  drawRigPart(M.lUpper, "lUpper"); drawRigPart(M.lLower, "lLower");
-  drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
-  // чёрные «суставы» перекрывают щели между частями при поворотах
-  drawRigJoint(M.bootL, RIG.knee.x, RIG.bootY, 5.5);
-  drawRigJoint(M.bootR, RIG.knee.x, RIG.bootY, 5.5);
-  drawRigJoint(M.thighL, RIG.knee.x, RIG.knee.y, 5.5);
-  drawRigJoint(M.thighR, RIG.knee.x, RIG.knee.y, 5.5);
-  drawRigJoint(M.backLow, RIG.hip.x, RIG.hip.y, 8.5);
-  drawRigJoint(M.backLow, RIG.spine1.x, RIG.spine1.y, 9.5);
-  drawRigJoint(M.backMid, RIG.spine2.x, RIG.spine2.y, 9);
-  drawRigJoint(M.backTop, RIG.neck.x, RIG.neck.y, 6);
-  drawRigJoint(M.backTop, RIG.shoulderL.x, RIG.shoulderL.y, 4);
-  drawRigJoint(M.backTop, RIG.shoulderR.x, RIG.shoulderR.y, 4.5);
-  drawRigJoint(M.lUpper, RIG.elbowL.x, RIG.elbowL.y, 4);
-  drawRigJoint(M.rUpper, RIG.elbowR.x, RIG.elbowR.y, 4.5);
   if (!(game.stow && game.stow.rodDown)) drawRigPart(M.rod, "rod");
+  drawRigPart(M.rUpper, "rUpper"); drawRigPart(M.rLower, "rLower");
   return true;
 }
 
