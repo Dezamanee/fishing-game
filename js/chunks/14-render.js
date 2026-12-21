@@ -3972,7 +3972,6 @@ function drawHud() {
     ctx.fillStyle = "rgba(255, 255, 255, 0.7)";
     ctx.fillText("Нет fisherman-body.png / fisherman-arms.png — показан силуэт-заглушка", W - 24, 36);
   }
-  if (game.pocketOpen) drawPocketPanel();
 }
 
 function roundRect(x, y, w, h, r) {
@@ -4068,6 +4067,7 @@ function render() {
     drawCityTab();
   }
 
+  if (game.pocketOpen) drawPocketPanel();
   drawMap();
   drawFade();
 }

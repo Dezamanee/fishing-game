@@ -132,6 +132,7 @@ canvas.addEventListener("pointerdown", (e) => {
   }
   if (game.state === "store") {
     const st = game.store;
+    if (pocketClickAt(pt)) { updateHover(pt); return; }
     if (pointInStoreExit(pt) || pointInStoreDoor(pt)) {
       if (st) st.sellerOpen = false;
       startStoreExit();
@@ -154,6 +155,7 @@ canvas.addEventListener("pointerdown", (e) => {
   }
   if (game.state === "shop") {
     const sp = game.shop;
+    if (pocketClickAt(pt)) { updateHover(pt); return; }
     if (pointInShopExit(pt) || pointInShopDoor(pt)) {
       if (sp) sp.sellerOpen = false;
       startShopExit();
@@ -252,6 +254,9 @@ function pocketClickAt(pt) {
   if (pointInPocket(pt)) {
     game.pocketOpen = true;
     game.pocketSlotHover = -1;
+    // панель продавца закрываем, чтобы не перекрывала рюкзак
+    if (game.shop) { game.shop.sellerOpen = false; game.shop.sellerHover = -1; game.sellerHover = -1; }
+    if (game.store) { game.store.sellerOpen = false; game.store.sellerHover = -1; game.storeItemHover = -1; }
     return true;
   }
   return false;

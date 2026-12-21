@@ -128,6 +128,19 @@ function mapGoTo(idx) {
   if (!L) return;
   game.map = null; // закрываем мгновенно, без сворачивания поверх новой сцены
   game.mapTarget = null;
+  // Из магазинов: сначала выходим в деревню, затем autoTravelFromVillage доведёт до цели
+  if (game.scene === "shop" && shopCanExit()) {
+    if (L.id === "fishing") { showMessage("Вы уже в рыболовной лавке", "#ffe2a0", 1.6); return; }
+    game.mapTarget = L.id;
+    startShopExit();
+    return;
+  }
+  if (game.scene === "store" && storeCanExit()) {
+    if (L.id === "store") { showMessage("Вы уже в магазине «Продукты»", "#ffe2a0", 1.6); return; }
+    game.mapTarget = L.id;
+    startStoreExit();
+    return;
+  }
   if (L.id === "lake") {
     if (game.scene !== "fishing" && game.state === "village") {
       startVillageToLake();
@@ -151,12 +164,15 @@ function mapGoTo(idx) {
   }
 }
 
-// Дойдя до деревни с карты, автоматически идти к выбранному магазину
+// Дойдя до деревни с карты, автоматически идти к выбранной локации
 function autoTravelFromVillage() {
   const t = game.mapTarget;
+  if (!t) return;
   game.mapTarget = null;
   if (t === "fishing") startVillageLeave();
   else if (t === "store") startVillageToStore();
+  else if (t === "lake") startVillageToLake();
+  else if (t === "bus") showMessage("Автобус в город приедет позже", "#ffe2a0", 1.6);
 }
 
 // ---------- ОТРИСОВКА КАРТЫ ----------

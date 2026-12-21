@@ -617,7 +617,9 @@ const BACKPACK_SHOULDER = { x: 21.5, y: 52.5 }; // центр плеча в сп
 function pocketActive() {
   const fish = game.scene === "fishing" && game.state === "idle" && (game.cabinetOpen || 0) <= 0.05;
   const vill = game.scene === "village" && game.state === "village" && game.village && game.village.phase === "idle";
-  return fish || vill;
+  const shop = game.scene === "shop" && shopCanExit();
+  const store = game.scene === "store" && game.state === "store" && game.store && game.store.phase === "idle";
+  return fish || vill || shop || store;
 }
 
 // Экранный прямоугольник рюкзака, когда персонаж нарисован ригом (деревня и т.п.)
@@ -750,6 +752,10 @@ function usePocketSlot(index) {
   const it = game.pocket[index];
   if (!it || !it.qty) return false;
   if (it.kind === "bait") {
+    if (game.scene !== "fishing") {
+      showMessage("Прикормку можно рассыпать только на озере", "#ffd98a", 1.6);
+      return false;
+    }
     if (game.baitFx) {
       showMessage("Прикормка уже рассыпана в воде", "#ffd98a", 1.5);
       return false;
@@ -899,6 +905,29 @@ function drawBackpackLocal(hot) {
   ctx.restore();
 }
 
+// Подпись «Рюкзак» при наведении (для рига: деревня, магазины)
+function drawPocketHoverLabel() {
+  if (!game.hoverPocket || game.pocketOpen) return;
+  const label = "Рюкзак";
+  const r = pocketRect();
+  ctx.font = "bold 13px Segoe UI, Arial";
+  const tw = ctx.measureText(label).width;
+  const bx = r.x + r.w / 2 - tw / 2 - 10;
+  const by = r.y - 30;
+  ctx.fillStyle = "rgba(10, 20, 30, 0.86)";
+  roundRect(bx, by, tw + 20, 24, 7);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(255, 226, 140, 0.85)";
+  ctx.lineWidth = 1.2;
+  roundRect(bx, by, tw + 20, 24, 7);
+  ctx.stroke();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#ffe8b0";
+  ctx.fillText(label, r.x + r.w / 2, by + 12.5);
+  ctx.textBaseline = "alphabetic";
+}
+
 // Рюкзак в риге: прикреплён к спине (backMid), рисуется до тела
 function drawRigBackpack(M) {
   if (!M || !M.backMid) return;
@@ -909,6 +938,7 @@ function drawRigBackpack(M) {
   ctx.translate(BACKPACK_BOX.x, BACKPACK_BOX.y);
   drawBackpackLocal(hot);
   ctx.restore();
+  drawPocketHoverLabel();
 }
 
 // Рюкзак на покадровом спрайте/слоях (озеро: покой, заброс, ожидание, поклёвка)
@@ -935,26 +965,7 @@ function drawPocketOnCharacter(fullSheetMode) {
   drawBackpackLocal(hot);
   ctx.restore();
   // подсказка при наведении
-  if (game.hoverPocket && !game.pocketOpen) {
-    const label = "Рюкзак";
-    const r = pocketRect();
-    ctx.font = "bold 13px Segoe UI, Arial";
-    const tw = ctx.measureText(label).width;
-    const bx = r.x + r.w / 2 - tw / 2 - 10;
-    const by = r.y - 30;
-    ctx.fillStyle = "rgba(10, 20, 30, 0.86)";
-    roundRect(bx, by, tw + 20, 24, 7);
-    ctx.fill();
-    ctx.strokeStyle = "rgba(255, 226, 140, 0.85)";
-    ctx.lineWidth = 1.2;
-    roundRect(bx, by, tw + 20, 24, 7);
-    ctx.stroke();
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#ffe8b0";
-    ctx.fillText(label, r.x + r.w / 2, by + 12.5);
-    ctx.textBaseline = "alphabetic";
-  }
+  drawPocketHoverLabel();
 }
 
 function drawPocketPanel() {

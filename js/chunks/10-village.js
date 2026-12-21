@@ -157,6 +157,7 @@ function villageTurn(dt, vl) {
     vl.phase = "idle";
     vl.t = 0;
     setVillageIdlePose(vl);
+    autoTravelFromVillage();
   }
 }
 
@@ -220,6 +221,7 @@ function villageFromStore(dt, vl) {
     vl.phase = "idle";
     vl.t = 0;
     setVillageIdlePose(vl);
+    autoTravelFromVillage();
     return;
   }
   setVillageWalkPose(vl, true);
