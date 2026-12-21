@@ -3938,7 +3938,7 @@ function drawHud() {
     else if (st && (st.phase === "walk" || st.phase === "sit")) hint = "Подходит к ведру…";
     else if (st) hint = "Возвращается…";
   }
-  if (hint && game.state !== "reel") {
+  if (hint && game.state !== "reel" && !game.map) {
     ctx.textAlign = "center";
     ctx.font = "20px Segoe UI, Arial";
     const tw = ctx.measureText(hint).width;

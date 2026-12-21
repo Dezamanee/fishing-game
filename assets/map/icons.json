@@ -1,0 +1,54 @@
+{
+  "frameWidth": 40,
+  "frameHeight": 40,
+  "sheet": "icons-sheet.png",
+  "frames": {
+    "shop-fish": {
+      "x": 0,
+      "y": 0,
+      "w": 40,
+      "h": 40,
+      "file": "shop-fish.png"
+    },
+    "shop-fish-hover": {
+      "x": 40,
+      "y": 0,
+      "w": 40,
+      "h": 40,
+      "file": "shop-fish-hover.png"
+    },
+    "shop-grocery": {
+      "x": 80,
+      "y": 0,
+      "w": 40,
+      "h": 40,
+      "file": "shop-grocery.png"
+    },
+    "shop-grocery-hover": {
+      "x": 120,
+      "y": 0,
+      "w": 40,
+      "h": 40,
+      "file": "shop-grocery-hover.png"
+    },
+    "bus-stop": {
+      "x": 160,
+      "y": 0,
+      "w": 40,
+      "h": 40,
+      "file": "bus-stop.png"
+    },
+    "bus-stop-hover": {
+      "x": 200,
+      "y": 0,
+      "w": 40,
+      "h": 40,
+      "file": "bus-stop-hover.png"
+    }
+  },
+  "anchor": {
+    "x": 20,
+    "y": 36
+  },
+  "note": "anchor = точка установки на карте (низ по центру)"
+}
