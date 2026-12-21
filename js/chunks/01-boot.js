@@ -193,9 +193,11 @@ const game = {
   hoverBait: false,     // курсор на кнопке прикормки (старая кнопка)
   pocket: new Array(30).fill(null), // инвентарь-рюкзак 6×5: 30 слотов, индекс = row * 6 + col
   pocketOpen: false,
+  pocketAnim: 0,        // 0..1 — прогресс анимации появления рюкзака
+  pocketClosing: false, // рюкзак убирается (играет анимация закрытия)
   hoverPocket: false,
   pocketSlotHover: -1,
-pocketMapHover: false, // наведение на свёрнутую карту в панели рюкзака
+  pocketMapHover: false, // наведение на кнопку карты в рюкзаке
   fade: null,           // затемнение при переходе между локациями { a, to }
   bait: null,           // анимация прикормки: { phase, variant, t, offsetX, rodDown, tubInHand, ... }
   baitFx: null,         // эффект прикормки на воде (крошки и частицы, 60 секунд)

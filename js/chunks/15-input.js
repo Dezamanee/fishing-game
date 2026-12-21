@@ -244,6 +244,7 @@ canvas.addEventListener("pointerleave", () => {
 function pocketClickAt(pt) {
   if (!pocketActive()) return false;
   if (game.pocketOpen) {
+    if (game.pocketClosing) return true; // рюкзак убирается — клики не обрабатываем
     const slot = pocketSlotAtPoint(pt);
     if (slot >= 0) { usePocketSlot(slot); return true; }
     if (pointInPocketMap(pt)) { onMapButtonClick(); return true; }
@@ -252,11 +253,7 @@ function pocketClickAt(pt) {
     return true;
   }
   if (pointInPocket(pt)) {
-    game.pocketOpen = true;
-    game.pocketSlotHover = -1;
-    // панель продавца закрываем, чтобы не перекрывала рюкзак
-    if (game.shop) { game.shop.sellerOpen = false; game.shop.sellerHover = -1; game.sellerHover = -1; }
-    if (game.store) { game.store.sellerOpen = false; game.store.sellerHover = -1; game.storeItemHover = -1; }
+    openPocketPanel();
     return true;
   }
   return false;

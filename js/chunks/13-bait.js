@@ -734,7 +734,7 @@ function pointInPocket(pt) {
 }
 
 function pointInPocketPanel(pt) {
-  if (!game.pocketOpen) return false;
+  if (!game.pocketOpen || game.pocketClosing) return false;
   const p = POCKET_UI;
   return pt.x >= p.x && pt.x <= p.x + p.w && pt.y >= p.y && pt.y <= p.y + p.h;
 }
@@ -756,7 +756,7 @@ function pocketMapRect() {
 }
 
 function pointInPocketMap(pt) {
-  if (!game.pocketOpen) return false;
+  if (!game.pocketOpen || game.pocketClosing) return false;
   const m = mapButtonRect();
   return pt.x >= m.x && pt.x <= m.x + m.w && pt.y >= m.y && pt.y <= m.y + m.h;
 }
@@ -781,7 +781,7 @@ function pocketSlotRect(i) {
 }
 
 function pocketSlotAtPoint(pt) {
-  if (!game.pocketOpen) return -1;
+  if (!game.pocketOpen || game.pocketClosing) return -1;
   for (let i = 0; i < POCKET_SLOTS; i++) {
     const r = pocketSlotRect(i);
     if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
@@ -789,9 +789,51 @@ function pocketSlotAtPoint(pt) {
   return -1;
 }
 
-function closePocket() {
-  game.pocketOpen = false;
+// Скорость анимации рюкзака (1/с): выезд из-за нижнего края и убирание вниз
+const POCKET_OPEN_SPEED = 2.6;
+const POCKET_CLOSE_SPEED = 3.2;
+
+// Открыть рюкзак с анимацией появления (выезд снизу + затемнение сцены)
+function openPocketPanel() {
+  if (game.pocketOpen && !game.pocketClosing) return;
+  game.pocketOpen = true;
+  game.pocketClosing = false;
   game.pocketSlotHover = -1;
+  game.pocketMapHover = false;
+  // панель продавца закрываем, чтобы не перекрывала рюкзак
+  if (game.shop) { game.shop.sellerOpen = false; game.shop.sellerHover = -1; game.sellerHover = -1; }
+  if (game.store) { game.store.sellerOpen = false; game.store.sellerHover = -1; game.storeItemHover = -1; }
+}
+
+// Убрать рюкзак с анимацией: панель уезжает вниз, затем pocketOpen сбрасывается в updatePocketAnim
+function closePocket() {
+  if (!game.pocketOpen || game.pocketClosing) return;
+  game.pocketClosing = true;
+  game.pocketSlotHover = -1;
+  game.pocketMapHover = false;
+}
+
+// Мгновенно убрать рюкзак (например, при открытии карты поверх него)
+function closePocketInstant() {
+  game.pocketOpen = false;
+  game.pocketClosing = false;
+  game.pocketAnim = 0;
+  game.pocketSlotHover = -1;
+  game.pocketMapHover = false;
+}
+
+// Обновление анимации рюкзака (вызывается из update-цикла)
+function updatePocketAnim(dt) {
+  if (game.pocketOpen) {
+    if (game.pocketClosing) {
+      game.pocketAnim = Math.max(0, game.pocketAnim - dt * POCKET_CLOSE_SPEED);
+      if (game.pocketAnim <= 0) { game.pocketOpen = false; game.pocketClosing = false; }
+    } else {
+      game.pocketAnim = Math.min(1, game.pocketAnim + dt * POCKET_OPEN_SPEED);
+    }
+  } else if (game.pocketAnim !== 0) {
+    game.pocketAnim = 0;
+  }
 }
 
 // Добавить мелкий предмет в карман (например, купленные крючки или прикормку)
@@ -1064,11 +1106,19 @@ function drawPocketMapButton() {
 function drawPocketPanel() {
   if (!game.pocketOpen) return;
   const p = POCKET_UI;
+  // Анимация: появление — подъём снизу с плавным торможением (easeOutCubic),
+  // убирание — обратное движение вниз за край экрана (быстрее, как у карты)
+  const a = Math.max(0, Math.min(1, game.pocketAnim || 0));
+  const e = easeOutCubic(a);
+  const slideY = Math.round((1 - e) * (H - p.y + 48));
   ctx.save();
 
-  // лёгкое затемнение сцены под открытым рюкзаком
-  ctx.fillStyle = "rgba(5, 10, 16, 0.35)";
+  // лёгкое затемнение сцены под открытым рюкзаком (растёт вместе с появлением)
+  ctx.fillStyle = `rgba(5, 10, 16, ${(0.35 * e).toFixed(3)})`;
   ctx.fillRect(0, 0, W, H);
+
+  // выезд/убирание рюкзака снизу
+  ctx.translate(0, slideY);
 
   ctx.imageSmoothingEnabled = false;
 

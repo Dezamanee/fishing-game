@@ -43,23 +43,33 @@ const MAP_LOCS = [
 
 // ---------- СОСТОЯНИЕ КАРТЫ ----------
 function openMap() {
-  game.map = { t: 0, rising: true, hover: -1 };
-  game.pocketOpen = false;
-  game.pocketSlotHover = -1;
+  game.map = { t: 0, rising: true, hover: -1, target: null };
+  closePocketInstant();
 }
 
+// Убрать карту: она плавно уезжает вниз с текущей высоты (не исчезает мгновенно)
 function closeMap() {
-  game.map = { t: 0, rising: false, hover: -1 };
+  const m = game.map;
+  if (!m || !m.rising) return;
+  m.rising = false;
+  m.hover = -1;
 }
+
+const MAP_RISE_SPEED = 1.35; // выезд карты снизу вверх (t в секундах)
+const MAP_FALL_SPEED = 2.2;  // убирание карты вниз — быстрее подъёма
 
 // Обновление анимации (вызывается из update-цикла)
 function updateMap(dt) {
   const m = game.map;
   if (!m) return;
-  const speed = 1.35; // скорость подъёма/опускания (t в секундах)
-  if (m.rising) m.t = Math.min(1, m.t + dt * speed);
-  else m.t = Math.max(0, m.t - dt * speed);
-  if (m.t <= 0 && !m.rising) game.map = null;
+  if (m.rising) m.t = Math.min(1, m.t + dt * MAP_RISE_SPEED);
+  else m.t = Math.max(0, m.t - dt * MAP_FALL_SPEED);
+  if (m.t <= 0 && !m.rising) {
+    const target = m.target;
+    game.map = null;
+    // карта уехала — выполняем отложенный переход
+    if (target != null) mapGoToNow(target);
+  }
 }
 
 // Экранная область карты: целочисленный масштаб, выезд снизу вверх
@@ -74,10 +84,10 @@ function mapScreenRect() {
   return { x, y, w, h, scale, e };
 }
 
-// Локация под курсором: индекс в MAP_LOCS или -1
+// Локация под курсором: индекс в MAP_LOCS или -1 (пока карта поднимается или уже убирается — -1)
 function mapLocIdAt(pt) {
   const m = game.map;
-  if (!m || m.t < 0.6) return -1;
+  if (!m || !m.rising || m.t < 0.6) return -1;
   const r = mapScreenRect();
   if (pt.x < r.x || pt.x > r.x + r.w || pt.y < r.y || pt.y > r.y + r.h) return -1;
   const mx = (pt.x - r.x) / r.scale;
@@ -122,11 +132,21 @@ function drawFade() {
   ctx.restore();
 }
 
-// Переход по карте: персонаж идёт к локации с анимацией пути
+// Клик по локации: карта сначала убирается вниз, затем updateMap вызовет mapGoToNow
 function mapGoTo(idx) {
   const L = MAP_LOCS[idx];
+  const m = game.map;
+  if (!L || !m || !m.rising) return;
+  m.rising = false;
+  m.hover = -1;
+  m.target = idx;
+}
+
+// Переход по карте: персонаж идёт к локации с анимацией пути
+function mapGoToNow(idx) {
+  const L = MAP_LOCS[idx];
   if (!L) return;
-  game.map = null; // закрываем мгновенно, без сворачивания поверх новой сцены
+  game.map = null;
   game.mapTarget = null;
   // Из магазинов: сначала выходим в деревню, затем autoTravelFromVillage доведёт до цели
   if (game.scene === "shop" && shopCanExit()) {
