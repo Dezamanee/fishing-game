@@ -4061,4 +4061,6 @@ function render() {
     drawHud();
     drawCityTab();
   }
+
+  drawMap();
 }

@@ -70,6 +70,7 @@ function updateHover(pt) {
   game.hoverPocket = overPocket;
   game.pocketSlotHover = pocketSlot;
   game.pocketMapHover = pointInPocketMap(pt);
+  if (game.map) game.map.hover = mapLocIdAt(pt);
   game.signHover = overSign;
   game.lakeSignHover = overLakeSign;
   game.storeHover = overStore;
@@ -86,7 +87,8 @@ function updateHover(pt) {
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape") {
-    if (game.store && game.store.sellerOpen) { game.store.sellerOpen = false; game.storeItemHover = -1; }
+    if (game.map) { closeMap(); game.map.hover = -1; }
+    else if (game.store && game.store.sellerOpen) { game.store.sellerOpen = false; game.storeItemHover = -1; }
     else if (game.state === "store" && storeCanExit()) startStoreExit();
     else if (game.shop && game.shop.sellerOpen) { game.shop.sellerOpen = false; game.sellerHover = -1; }
     else if (game.pocketOpen) closePocket();
@@ -111,6 +113,17 @@ window.addEventListener("keyup", (e) => {
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   const pt = canvasPoint(e);
+  // Карта локаций открыта — перехватываем клики
+  if (game.map) {
+    const loc = mapLocIdAt(pt);
+    if (loc >= 0) {
+      mapGoTo(loc);
+    } else if (!pointInMap(pt)) {
+      closeMap();
+    }
+    updateHover(pt);
+    return;
+  }
   if (game.state === "reel") {
     game.zoneHold = true;
     return;
@@ -194,8 +207,7 @@ canvas.addEventListener("pointerdown", (e) => {
         return;
       }
       if (pointInPocketMap(pt)) {
-        closePocket();
-        showMessage("Карта локаций появится позже", "#ffe2a0", 1.7);
+        openMap();
         updateHover(pt);
         return;
       }

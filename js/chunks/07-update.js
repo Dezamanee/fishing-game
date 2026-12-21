@@ -71,6 +71,7 @@ function update(dt) {
   game.citySlide += (cityTarget - game.citySlide) * (1 - Math.exp(-dt * 10));
   if (Math.abs(game.citySlide - cityTarget) < 0.004) game.citySlide = cityTarget;
   updateLineBend(dt, prevBob);
+  updateMap(dt);
 }
 
 // Диспетчер состояний: { состояние: функция }
