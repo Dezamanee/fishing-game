@@ -33,6 +33,23 @@ function canvasPoint(e) {
 }
 
 function updateHover(pt) {
+  // Окно «Магазин рыбака» открыто — ввод мира заблокирован, наводимся только по окну
+  if (game.shopWin) {
+    game.hoverBucket = false;
+    game.cityHover = false;
+    game.hoverBait = false;
+    game.hoverPocket = false;
+    game.pocketSlotHover = -1;
+    game.pocketMapHover = false;
+    game.hoverItem = -1;
+    game.sellerHover = -1;
+    game.shopkeeperHover = false;
+    game.shopExitHover = false;
+    game.shopDoorHover = false;
+    game.storeHover = false;
+    updateFisherShopHover(pt);
+    return;
+  }
   const overBucket = game.scene === "fishing" && !game.bucketTaken && pointInBucket(pt) && (game.state === "idle" || bucketSeated());
   const overCity = game.scene === "fishing" && game.state === "idle" && pointInCityTab(pt);
   const overPocket = pointInPocket(pt);
@@ -83,6 +100,7 @@ function updateHover(pt) {
 
 window.addEventListener("keydown", (e) => {
   if (e.code === "Escape") {
+    if (game.shopWin) { closeFisherShopWindow(); return; }
     if (game.map) { closeMap(); game.map.hover = -1; }
     else if (game.store && game.store.sellerOpen) { game.store.sellerOpen = false; game.storeItemHover = -1; }
     else if (game.state === "store" && storeCanExit()) startStoreExit();
@@ -109,6 +127,12 @@ window.addEventListener("keyup", (e) => {
 canvas.addEventListener("pointerdown", (e) => {
   e.preventDefault();
   const pt = canvasPoint(e);
+  // Окно «Магазин рыбака» открыто — перехватываем клики, мир заблокирован
+  if (game.shopWin) {
+    fisherShopClick(pt);
+    updateHover(pt);
+    return;
+  }
   // Карта локаций открыта — перехватываем клики
   if (game.map) {
     const loc = mapLocIdAt(pt);
@@ -162,36 +186,9 @@ canvas.addEventListener("pointerdown", (e) => {
     if (pointInShopExit(pt) || pointInShopDoor(pt)) {
       if (sp) sp.sellerOpen = false;
       startShopExit();
-    } else if (sp) {
-      if (sp.sellerOpen) {
-        const idx = sellerItemAtPoint(pt);
-        if (idx >= 0) {
-          if (!sp.items[idx].taken && sp.phase === "idle") startShopPick(idx);
-        } else if (pointInSellerClose(pt) || pointInShopkeeper(pt) || !pointInSellerPanel(pt)) {
-          sp.sellerOpen = false;
-          sp.sellerHover = -1;
-        }
-      } else if (pointInShopkeeper(pt)) {
-        if (game.bucketFish.length > 0) {
-          if (sp.phase === "counter") {
-            startShopSell(sp);
-          } else if (sp.phase === "idle") {
-            sp.pendingSell = true;
-            sp.sellerOpen = false;
-            sp.phase = "toCounter";
-            sp.t = 0;
-            sp.phaseW = 0;
-          }
-        } else if (sp.phase === "idle" || sp.phase === "counter" || sp.phase === "sold") {
-          if (sp.phase !== "idle") { sp.phase = "idle"; sp.t = 0; sp.phaseW = 0; }
-          sp.sellerOpen = true;
-          sp.sellerHover = -1;
-          sp.pendingSell = false;
-        }
-      } else if (sp.phase === "idle") {
-        const idx = shopItemAtPoint(pt);
-        if (idx >= 0) startShopPick(idx);
-      }
+    } else if (sp && pointInShopkeeper(pt)) {
+      // Клик по торговке — окно «Магазин рыбака» (вкладки «Купить» / «Продать рыбу»)
+      openFisherShopWindow("buy");
     }
     updateHover(pt);
     return;
@@ -264,8 +261,14 @@ function pocketClickAt(pt) {
   return false;
 }
 
-window.addEventListener("pointerup", () => { game.zoneHold = false; });
-window.addEventListener("pointercancel", () => { game.zoneHold = false; });
+window.addEventListener("pointerup", () => {
+  game.zoneHold = false;
+  if (game.shopWin) game.shopWin.dragging = false;
+});
+window.addEventListener("pointercancel", () => {
+  game.zoneHold = false;
+  if (game.shopWin) game.shopWin.dragging = false;
+});
 window.addEventListener("blur", () => { game.zoneHold = false; });
 
 requestAnimationFrame(loop);

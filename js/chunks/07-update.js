@@ -72,6 +72,7 @@ function update(dt) {
   if (Math.abs(game.citySlide - cityTarget) < 0.004) game.citySlide = cityTarget;
   updateLineBend(dt, prevBob);
   updatePocketAnim(dt);
+  updateFisherShopWindow(dt);
   updateMap(dt);
   updateFade(dt);
 }

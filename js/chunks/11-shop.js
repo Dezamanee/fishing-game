@@ -220,6 +220,7 @@ function startShopExit() {
 }
 
 function returnToVillageFromShop() {
+  closeFisherShopWindow();
   const hadBag = !!(game.shop && game.shop.exitBag);
   game.shop = null;
   game.shopExitHover = false;
@@ -232,6 +233,7 @@ function returnToVillageFromShop() {
 
 function enterShop() {
   startFadeIn();
+  game.shopWin = null;
   game.scene = "shop";
   game.cityHover = false;
   game.hoverBucket = false;

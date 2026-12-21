@@ -844,7 +844,7 @@ function drawShopScene() {
   }
 
   // подсветка интерактивных зон: торговка за прилавком и дверь на задней стене
-  if (sp && !sp.sellerOpen && game.shopkeeperHover) drawShopHoverRect(SHOPKEEPER_RECT);
+  if (sp && !sp.sellerOpen && game.shopkeeperHover && !game.shopWin) drawShopHoverRect(SHOPKEEPER_RECT);
   if (shopCanExit() && game.shopDoorHover) drawShopHoverRect(SHOP_DOOR_RECT);
 
   // у входа стоит только удочка; ведро рыбак несёт с собой к прилавку
@@ -972,6 +972,7 @@ function drawShopSalePanel(sp) {
 
 function drawShopkeeperPrompt() {
   const sp = game.shop;
+  if (game.shopWin) return;
   if (!sp || sp.sellerOpen || !game.shopkeeperHover) return;
   if (!(sp.phase === "idle" || sp.phase === "counter" || sp.phase === "sold")) return;
   const total = bucketSaleInfo().total;
@@ -1186,5 +1187,7 @@ function drawShopHud() {
     ctx.fillStyle = "#f6e3bb";
     ctx.fillText("Выйти в деревню", W / 2, b.y + 29);
   }
+  // Окно «Магазин рыбака» поверх всего (затемнение мира, вкладки, список, ползунок)
+  drawFisherShopWindow();
   ctx.restore();
 }

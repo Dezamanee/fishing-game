@@ -180,6 +180,7 @@ const game = {
   lakeSignHover: false, // курсор на табличке «ОЗЕРО»
   shopDoorHover: false, // курсор на двери лавки
   shop: null,           // сцена рыболовной лавки: { phase, offsetX, items, carried, ... }
+  shopWin: null,        // окно «Магазин рыбака»: { tab, selected, offset, hoverRow, ... } | null
   storeHover: false,    // курсор на двери «ПРОДУКТЫ» в деревне
   fishShopHover: false, // курсор на двери «РЫБА» в деревне
   storeSellerHover: false, // курсор на продавце обычного магазина
