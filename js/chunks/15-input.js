@@ -39,10 +39,6 @@ function updateHover(pt) {
   const pocketSlot = pocketSlotAtPoint(pt);
   const overPocketSlot = pocketSlot >= 0;
   const overPocketMap = pointInPocketMap(pt);
-  const overSign = game.scene === "village" && game.state === "village" && game.village &&
-    game.village.phase === "idle" && pointInShopSign(pt);
-  const overLakeSign = game.scene === "village" && game.state === "village" && game.village &&
-    game.village.phase === "idle" && pointInLakeSign(pt);
   const overStore = pointInVillageStore(pt);
   const overShopExit = pointInShopExit(pt) || pointInStoreExit(pt);
   const overShopDoor = pointInShopDoor(pt) || pointInStoreDoor(pt);
@@ -71,8 +67,6 @@ function updateHover(pt) {
   game.pocketSlotHover = pocketSlot;
   game.pocketMapHover = pointInPocketMap(pt);
   if (game.map) game.map.hover = mapLocIdAt(pt);
-  game.signHover = overSign;
-  game.lakeSignHover = overLakeSign;
   game.storeHover = overStore;
   game.hoverItem = overShopItem ? shopIdx : -1;
   game.shopkeeperHover = overShopkeeper;
@@ -82,7 +76,7 @@ function updateHover(pt) {
   game.storeItemHover = storeIdx;
   game.shopExitHover = overShopExit;
   game.shopDoorHover = overShopDoor;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overPocketMap || overSign || overLakeSign || overStore || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
+  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overPocketMap || overStore || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -130,9 +124,8 @@ canvas.addEventListener("pointerdown", (e) => {
   }
   if (game.state === "village") {
     if (game.village && game.village.phase === "idle") {
-      if (pointInShopSign(pt)) startVillageLeave();
-      else if (pointInLakeSign(pt)) startVillageToLake();
-      else if (pointInVillageStore(pt)) startVillageToStore();
+      if (pocketClickAt(pt)) { updateHover(pt); return; }
+      if (pointInVillageStore(pt)) startVillageToStore();
     }
     updateHover(pt);
     return;
@@ -198,38 +191,9 @@ canvas.addEventListener("pointerdown", (e) => {
     updateHover(pt);
     return;
   }
-  if (game.state === "idle" && game.scene === "fishing" && (game.cabinetOpen || 0) <= 0.05) {
-    if (game.pocketOpen) {
-      const slot = pocketSlotAtPoint(pt);
-      if (slot >= 0) {
-        usePocketSlot(slot);
-        updateHover(pt);
-        return;
-      }
-      if (pointInPocketMap(pt)) {
-        openMap();
-        updateHover(pt);
-        return;
-      }
-      if (pointInPocket(pt)) {
-        closePocket();
-        updateHover(pt);
-        return;
-      }
-      if (!pointInPocketPanel(pt)) {
-        closePocket();
-        updateHover(pt);
-        return;
-      }
-      updateHover(pt);
-      return;
-    }
-    if (pointInPocket(pt)) {
-      game.pocketOpen = true;
-      game.pocketSlotHover = -1;
-      updateHover(pt);
-      return;
-    }
+  if (game.scene === "fishing" && pocketClickAt(pt)) {
+    updateHover(pt);
+    return;
   }
   if (game.state === "idle" && pointInCityTab(pt)) {
     startCityLeave();
@@ -274,6 +238,25 @@ canvas.addEventListener("pointerleave", () => {
   game.pocketMapHover = false;
   canvas.style.cursor = "default";
 });
+// Клик по рюкзаку/панели рюкзака (озеро в покое и деревня в покое)
+function pocketClickAt(pt) {
+  if (!pocketActive()) return false;
+  if (game.pocketOpen) {
+    const slot = pocketSlotAtPoint(pt);
+    if (slot >= 0) { usePocketSlot(slot); return true; }
+    if (pointInPocketMap(pt)) { openMap(); return true; }
+    if (pointInPocket(pt)) { closePocket(); return true; }
+    if (!pointInPocketPanel(pt)) { closePocket(); return true; }
+    return true;
+  }
+  if (pointInPocket(pt)) {
+    game.pocketOpen = true;
+    game.pocketSlotHover = -1;
+    return true;
+  }
+  return false;
+}
+
 window.addEventListener("pointerup", () => { game.zoneHold = false; });
 window.addEventListener("pointercancel", () => { game.zoneHold = false; });
 window.addEventListener("blur", () => { game.zoneHold = false; });

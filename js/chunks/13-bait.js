@@ -608,23 +608,70 @@ function drawBaitButton() {
   ctx.restore();
 }
 
-// ---------- СУМКА НА ПЛЕЧЕ: МИНИ-ИНВЕНТАРЬ НА ЧЕТЫРЕ ЯЧЕЙКИ ----------
+// ---------- РЮКЗАК: МИНИ-ИНВЕНТАРЬ НА ЧЕТЫРЕ ЯЧЕЙКИ ----------
 const POCKET_PANEL = { x: 280, y: 268, w: 560, h: 232 };
-const POCKET_LOCAL = { x: 113, y: 133, w: 15, h: 17 };
+// Рюкзак за спиной: координаты в пикселях спрайта (112x152)
+const BACKPACK_BOX = { x: -3, y: 64, w: 18, h: 40 };
+const BACKPACK_SHOULDER = { x: 21.5, y: 52.5 }; // центр плеча в спрайтовых координатах
 
 function pocketActive() {
-  return game.scene === "fishing" && game.state === "idle" && (game.cabinetOpen || 0) <= 0.05;
+  const fish = game.scene === "fishing" && game.state === "idle" && (game.cabinetOpen || 0) <= 0.05;
+  const vill = game.scene === "village" && game.state === "village" && game.village && game.village.phase === "idle";
+  return fish || vill;
+}
+
+// Экранный прямоугольник рюкзака, когда персонаж нарисован ригом (деревня и т.п.)
+function backpackRectFromRig() {
+  if (!game.rigPose || !game.rigMatrices || !game.rigMatrices.backMid) return null;
+  const f = C.fisherman, s = f.scale;
+  const dx = f.x - f.fullSheet.anchorX * s;
+  const dy = f.bottomY - f.fullSheet.anchorY * s;
+  const fxs = poseFaceScaleX(game.rigPose);
+  const centerX = f.x + (game.rigPose.offsetX || 0) * s;
+  const M = game.rigMatrices.backMid;
+  const corners = [
+    [BACKPACK_BOX.x, BACKPACK_BOX.y],
+    [BACKPACK_BOX.x + BACKPACK_BOX.w, BACKPACK_BOX.y],
+    [BACKPACK_BOX.x, BACKPACK_BOX.y + BACKPACK_BOX.h],
+    [BACKPACK_BOX.x + BACKPACK_BOX.w, BACKPACK_BOX.y + BACKPACK_BOX.h]
+  ];
+  let minX = 1e9, minY = 1e9, maxX = -1e9, maxY = -1e9;
+  for (const [cx, cy] of corners) {
+    const p = mApply(M, cx, cy);
+    let X = dx + 96 * s + s * p.x;
+    const Y = dy + 56 * s + s * p.y;
+    if (fxs !== 1) X = centerX + fxs * (X - centerX);
+    if (X < minX) minX = X; if (X > maxX) maxX = X;
+    if (Y < minY) minY = Y; if (Y > maxY) maxY = Y;
+  }
+  return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
 }
 
 function pocketRect() {
-  const f = C.fisherman, fs = f.fullSheet, s = f.scale;
-  const dx = f.x - fs.anchorX * s + (game.standX || 0);
-  const dy = f.bottomY - fs.anchorY * s;
+  if (game.scene === "village" || game.scene === "shop" || game.scene === "store") {
+    const br = backpackRectFromRig();
+    if (br) return br;
+  }
+  const s = C.fisherman.scale;
+  const f = C.fisherman;
+  // в покадровом спрайте (fisherman-cast-full) координаты сдвинуты: rig x = кадр x - 96, rig y = кадр y - 56
+  if (typeof fullSheetReady !== "undefined" && fullSheetReady) {
+    const fs = f.fullSheet;
+    const dx = f.x - fs.anchorX * s + (game.standX || 0);
+    const dy = f.bottomY - fs.anchorY * s;
+    return {
+      x: dx + (BACKPACK_BOX.x + 96) * s,
+      y: dy + (BACKPACK_BOX.y + 56) * s,
+      w: BACKPACK_BOX.w * s,
+      h: BACKPACK_BOX.h * s
+    };
+  }
+  const sh = shoulderPoint();
   return {
-    x: dx + POCKET_LOCAL.x * s,
-    y: dy + POCKET_LOCAL.y * s,
-    w: POCKET_LOCAL.w * s,
-    h: POCKET_LOCAL.h * s
+    x: sh.x + (BACKPACK_BOX.x - BACKPACK_SHOULDER.x) * s + (game.standX || 0),
+    y: sh.y + (BACKPACK_BOX.y - BACKPACK_SHOULDER.y) * s,
+    w: BACKPACK_BOX.w * s,
+    h: BACKPACK_BOX.h * s
   };
 }
 
@@ -715,7 +762,7 @@ function usePocketSlot(index) {
     return true;
   }
   if (it.kind === "hook") {
-    showMessage(`${it.name} — запасной крючок в сумке`, "#d9c79a", 1.6);
+    showMessage(`${it.name} — запасной крючок в рюкзаке`, "#d9c79a", 1.6);
     return true;
   }
   return false;
@@ -791,79 +838,110 @@ function drawPocketItemIcon(it, cx, cy) {
   ctx.restore();
 }
 
-function drawPocketOnCharacter() {
-  if (!pocketActive()) return;
-  const hot = game.hoverPocket || game.pocketOpen;
-  const sh = shoulderPoint();
-  const s = C.fisherman.scale;
+// Пиксельный рюкзак в локальных координатах (1 единица = 1 пиксель спрайта)
+function drawBackpackLocal(hot) {
+  const out = hot ? "#ffe08a" : "#2a1a0e";
+  const main = "#7a4a26";
+  const mid = "#8f5a30";
+  const light = "#a36a3a";
+  const shade = "#5c381c";
+  const strap = "#4a2c16";
+  const gold = "#e3b54c";
   ctx.save();
-  // Сумка висит через плечо: ремень от правого плеча к левому боку, корпус сумки на боку сзади
-  const sx = sh.x + 6 * s, sy = sh.y + 30 * s; // точка привязки корпуса сумки
-  const bw = 26 * s, bh = 22 * s;               // размер корпуса сумки
-  if (hot) {
-    ctx.shadowColor = "rgba(255, 222, 130, 0.9)";
-    ctx.shadowBlur = 12;
+  ctx.imageSmoothingEnabled = false;
+  // лямка через плечо (уходит вверх-вперёд, за спину)
+  ctx.fillStyle = strap;
+  ctx.fillRect(11, -6, 4, 3);
+  ctx.fillRect(13, -3, 4, 3);
+  ctx.fillRect(15, 0, 4, 4);
+  ctx.fillRect(17, 3, 3, 4);
+  // ручка сверху
+  ctx.fillRect(7, -2, 5, 2);
+  // контур рюкзака (пиксельно скруглённые углы)
+  ctx.fillStyle = out;
+  ctx.fillRect(2, 0, 14, 1);
+  ctx.fillRect(1, 1, 16, 2);
+  ctx.fillRect(0, 3, 18, 33);
+  ctx.fillRect(1, 36, 16, 2);
+  ctx.fillRect(2, 38, 14, 1);
+  // верхний клапан
+  ctx.fillStyle = mid;
+  ctx.fillRect(3, 1, 12, 1);
+  ctx.fillRect(2, 2, 14, 1);
+  ctx.fillRect(1, 3, 16, 9);
+  // корпус
+  ctx.fillStyle = main;
+  ctx.fillRect(1, 12, 16, 21);
+  // низ-тень
+  ctx.fillStyle = shade;
+  ctx.fillRect(1, 33, 16, 2);
+  ctx.fillRect(2, 35, 14, 3);
+  // блик на клапане
+  ctx.fillStyle = light;
+  ctx.fillRect(2, 4, 5, 1);
+  ctx.fillRect(2, 14, 1, 5);
+  // ремешок с пряжкой
+  ctx.fillStyle = strap;
+  ctx.fillRect(8, 1, 2, 12);
+  ctx.fillStyle = gold;
+  ctx.fillRect(8, 13, 2, 3);
+  ctx.fillStyle = "#8a6a2a";
+  ctx.fillRect(9, 14, 1, 1);
+  // боковой карман
+  ctx.fillStyle = out;
+  ctx.fillRect(3, 19, 12, 13);
+  ctx.fillStyle = light;
+  ctx.fillRect(4, 20, 10, 11);
+  ctx.fillStyle = mid;
+  ctx.fillRect(4, 20, 10, 3);
+  ctx.fillStyle = gold;
+  ctx.fillRect(8, 21, 2, 2);
+  ctx.restore();
+}
+
+// Рюкзак в риге: прикреплён к спине (backMid), рисуется до тела
+function drawRigBackpack(M) {
+  if (!M || !M.backMid) return;
+  const hot = game.hoverPocket || game.pocketOpen;
+  ctx.save();
+  applyRigScreenBase(ctx);
+  ctx.transform(M.backMid[0], M.backMid[1], M.backMid[2], M.backMid[3], M.backMid[4], M.backMid[5]);
+  ctx.translate(BACKPACK_BOX.x, BACKPACK_BOX.y);
+  drawBackpackLocal(hot);
+  ctx.restore();
+}
+
+// Рюкзак на покадровом спрайте/слоях (озеро: покой, заброс, ожидание, поклёвка)
+// fullSheetMode = true — персонаж рисуется из fisherman-cast-full (свои координаты кадра)
+function drawPocketOnCharacter(fullSheetMode) {
+  const hot = game.hoverPocket || game.pocketOpen;
+  const s = C.fisherman.scale;
+  const f = C.fisherman;
+  let px, py;
+  if (fullSheetMode) {
+    const fs = f.fullSheet;
+    const dx = f.x - fs.anchorX * s + (game.standX || 0);
+    const dy = f.bottomY - fs.anchorY * s;
+    px = dx + (BACKPACK_BOX.x + 96) * s;
+    py = dy + (BACKPACK_BOX.y + 56) * s;
+  } else {
+    const sh = shoulderPoint();
+    px = sh.x + (BACKPACK_BOX.x - BACKPACK_SHOULDER.x) * s + (game.standX || 0);
+    py = sh.y + (BACKPACK_BOX.y - BACKPACK_SHOULDER.y) * s;
   }
-  // ремень через плечо
-  ctx.strokeStyle = hot ? "#e8c86a" : "#5a3c20";
-  ctx.lineWidth = 4.2 * s;
-  ctx.lineCap = "round";
-  ctx.beginPath();
-  ctx.moveTo(sh.x - 2 * s, sh.y + 4 * s);
-  ctx.quadraticCurveTo(sx, sy + 6 * s, sx + bw * 0.5, sy + bh * 0.8);
-  ctx.stroke();
-  ctx.lineWidth = 6 * s;
-  ctx.strokeStyle = "rgba(0,0,0,0.18)";
-  ctx.beginPath();
-  ctx.moveTo(sx + bw * 0.5, sy + bh * 0.8);
-  ctx.lineTo(sx - bw * 0.2, sy + bh * 1.1);
-  ctx.stroke();
-  ctx.shadowBlur = 0;
-  // корпус сумки (по боку, за плечом)
-  ctx.beginPath();
-  ctx.moveTo(sx, sy);
-  ctx.lineTo(sx + bw, sy);
-  ctx.lineTo(sx + bw * 0.86, sy + bh);
-  ctx.lineTo(sx + bw * 0.14, sy + bh);
-  ctx.closePath();
-  ctx.fillStyle = hot ? "#8a5430" : "#6b3e22";
-  ctx.fill();
-  ctx.strokeStyle = hot ? "#ffe08a" : "#3a2111";
-  ctx.lineWidth = hot ? 2 : 1.4;
-  ctx.stroke();
-  // клапан
-  ctx.beginPath();
-  ctx.moveTo(sx, sy);
-  ctx.lineTo(sx + bw, sy);
-  ctx.lineTo(sx + bw * 0.78, sy + bh * 0.4);
-  ctx.quadraticCurveTo(sx + bw * 0.5, sy + bh * 0.55, sx + bw * 0.2, sy + bh * 0.4);
-  ctx.closePath();
-  ctx.fillStyle = hot ? "#9a6038" : "#7a4a28";
-  ctx.fill();
-  ctx.strokeStyle = "rgba(40,16,8,0.6)";
-  ctx.lineWidth = 1;
-  ctx.stroke();
-  // пряжка
-  ctx.fillStyle = "#e0b24a";
-  roundRect(sx + bw * 0.42, sy + bh * 0.28, 6 * s, 5 * s, 1.4);
-  ctx.fill();
-  ctx.strokeStyle = "#4a3218";
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  // лямка-застёжка
-  ctx.strokeStyle = hot ? "#ffe08a" : "#4a2c16";
-  ctx.lineWidth = 2.2 * s;
-  ctx.beginPath();
-  ctx.moveTo(sx + bw * 0.5, sy + bh * 0.3);
-  ctx.lineTo(sx + bw * 0.5, sy + bh * 0.75);
-  ctx.stroke();
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.scale(s, s);
+  drawBackpackLocal(hot);
+  ctx.restore();
   // подсказка при наведении
   if (game.hoverPocket && !game.pocketOpen) {
-    const label = "Сумка";
+    const label = "Рюкзак";
+    const r = pocketRect();
     ctx.font = "bold 13px Segoe UI, Arial";
     const tw = ctx.measureText(label).width;
-    const bx = sh.x + 10 * s - tw / 2 - 10;
-    const by = sy - 46 * s;
+    const bx = r.x + r.w / 2 - tw / 2 - 10;
+    const by = r.y - 30;
     ctx.fillStyle = "rgba(10, 20, 30, 0.86)";
     roundRect(bx, by, tw + 20, 24, 7);
     ctx.fill();
@@ -874,14 +952,13 @@ function drawPocketOnCharacter() {
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     ctx.fillStyle = "#ffe8b0";
-    ctx.fillText(label, sh.x + 10 * s, by + 12.5);
+    ctx.fillText(label, r.x + r.w / 2, by + 12.5);
     ctx.textBaseline = "alphabetic";
   }
-  ctx.restore();
 }
 
 function drawPocketPanel() {
-  if (!game.pocketOpen || game.scene !== "fishing") return;
+  if (!game.pocketOpen) return;
   const p = POCKET_PANEL;
   ctx.save();
   ctx.fillStyle = "rgba(5, 12, 18, 0.4)";
@@ -898,7 +975,7 @@ function drawPocketPanel() {
   ctx.textAlign = "left";
   ctx.font = "bold 19px Segoe UI, Arial";
   ctx.fillStyle = "#f4e2bb";
-  ctx.fillText("Сумка", p.x + 18, p.y + 30);
+  ctx.fillText("Рюкзак", p.x + 18, p.y + 30);
   ctx.textAlign = "right";
   ctx.font = "11px Segoe UI, Arial";
   ctx.fillStyle = "#9fb6c3";
@@ -954,14 +1031,14 @@ function drawPocketPanel() {
   } else {
     ctx.font = "12px Segoe UI, Arial";
     ctx.fillStyle = "#b7ccd6";
-    ctx.fillText("В сумке пусто.", infoX, p.y + 70);
+    ctx.fillText("В рюкзаке пусто.", infoX, p.y + 70);
     ctx.fillText("Сюда кладутся", infoX, p.y + 90);
     ctx.fillText("крючки и прикормка.", infoX, p.y + 108);
   }
   ctx.textAlign = "left";
   ctx.font = "11px Segoe UI, Arial";
   ctx.fillStyle = "rgba(160, 185, 195, 0.65)";
-  ctx.fillText("ESC или клик по сумке — закрыть", p.x + 18, p.y + p.h - 14);
+  ctx.fillText("ESC или клик по рюкзаку — закрыть", p.x + 18, p.y + p.h - 14);
 
   // Свёрнутая пополам карта — с краю панели (заготовка под карту локаций)
   const mw = 84, mh = 60, mx = p.x + p.w - mw - 16, my = p.y + p.h - mh - 16;

@@ -191,11 +191,12 @@ const game = {
   shopkeeperHover: false, // курсор на продавце за прилавком
   sellerHover: -1,      // товар под курсором в окне покупки у продавца
   hoverBait: false,     // курсор на кнопке прикормки (старая кнопка)
-  pocket: [null, null, null, null], // мини-инвентарь в сумке: 4 ячейки для мелочей
+  pocket: [null, null, null, null], // мини-инвентарь в рюкзаке: 4 ячейки для мелочей
   pocketOpen: false,
   hoverPocket: false,
   pocketSlotHover: -1,
-pocketMapHover: false, // наведение на свёрнутую карту в панели сумки
+pocketMapHover: false, // наведение на свёрнутую карту в панели рюкзака
+  fade: null,           // затемнение при переходе между локациями { a, to }
   bait: null,           // анимация прикормки: { phase, variant, t, offsetX, rodDown, tubInHand, ... }
   baitFx: null,         // эффект прикормки на воде (крошки и частицы, 60 секунд)
   rigPose: null,        // текущая поза сочленённого рыбака

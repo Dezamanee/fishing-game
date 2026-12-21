@@ -417,8 +417,6 @@ function drawVillageScene() {
     ctx.stroke();
   }
 
-  // указатель «МАГАЗИН»
-  drawVillageSign();
 }
 
 function drawVillageHud() {
@@ -433,10 +431,8 @@ function drawVillageHud() {
 
   let hint = "";
   if (game.village && game.village.phase === "idle") {
-    if (game.signHover) hint = "РЫБОЛОВНЫЙ МАГАЗИН — продать улов и купить снасти";
-    else if (game.lakeSignHover) hint = "ОЗЕРО — вернуться на причал";
-    else if (game.storeHover) hint = "ОБЫЧНЫЙ МАГАЗИН «ПРОДУКТЫ» — зайти";
-    else hint = "Указатель: «РЫБОЛОВНЫЙ МАГАЗИН» — лавка · «ОЗЕРО» — причал · дом справа — «ПРОДУКТЫ»";
+    if (game.storeHover) hint = "ОБЫЧНЫЙ МАГАЗИН «ПРОДУКТЫ» — зайти";
+    else hint = "Рюкзак — карта локаций · дом справа — «ПРОДУКТЫ»";
   }
   else if (game.village && game.village.phase === "leave") hint = "Идёт в рыболовную лавку…";
   else if (game.village && game.village.phase === "toPier") hint = "Возвращается к озеру, на причал…";

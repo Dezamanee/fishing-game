@@ -3027,6 +3027,7 @@ function drawRigFisherman() {
     else drawRigPart(M.rod, "rod");
   };
   if (rodBehind) drawRod();
+  drawRigBackpack(M);
   drawRigPart(M.backLow, "backLow");
   drawRigPart(M.backMid, "backMid");
   drawRigPart(M.backTop, "backTop");
@@ -3898,7 +3899,7 @@ function drawHud() {
 
   // подсказка
   let hint = "";
-  if (game.state === "idle") hint = "ПРОБЕЛ/КЛИК — заброс · ведро — улов · сумка на плече — предметы";
+  if (game.state === "idle") hint = "ПРОБЕЛ/КЛИК — заброс · ведро — улов · рюкзак — предметы и карта";
   else if (game.state === "casting") hint = "Заброс…";
   else if (game.state === "waiting") hint = "Ждём поклёвку…";
   else if (game.state === "biting") hint = "КЛЮЁТ! ПРОБЕЛ или КЛИК — подсекай!";
@@ -4017,8 +4018,10 @@ function render() {
     // при забросе леска рисуется ЗА рыбаком: появляется из-за него и идёт по дуге над ним в воду
     if (game.state === "casting") {
       drawLineAndBobber();
+      drawPocketOnCharacter(true);
       drawFullFisherman();
     } else {
+      drawPocketOnCharacter(true);
       drawFullFisherman();
       drawLineAndBobber();
     }
@@ -4026,6 +4029,7 @@ function render() {
     // Когда рука с удочкой уходит за спину, слой рук и леска рисуются
     // ПОД телом: силуэт перекрывает руку, удочка выходит из-за спины через верх.
     const behind = armsBehind();
+    drawPocketOnCharacter();
     if (behind) {
       drawArmsLayer();
       drawLineAndBobber();
@@ -4036,11 +4040,11 @@ function render() {
       drawLineAndBobber();
     }
   } else {
+    drawPocketOnCharacter();
     drawFishermanFallback();
     drawLineAndBobber();
   }
 
-  if (game.scene === "fishing") drawPocketOnCharacter();
   drawHangingFish();
   drawStowOverlay();
   drawCarriedBucket();
@@ -4063,4 +4067,5 @@ function render() {
   }
 
   drawMap();
+  drawFade();
 }

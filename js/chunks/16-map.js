@@ -77,18 +77,54 @@ function pointInMap(pt) {
   return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
 }
 
-// Переход по карте
+// Затемнение при входе/выходе из локации
+function startFadeIn() { game.fade = { a: 1, to: 0 }; }
+function updateFade(dt) {
+  const f = game.fade;
+  if (!f) return;
+  const speed = 3.4;
+  if (f.a > f.to) f.a = Math.max(f.to, f.a - dt * speed);
+  else if (f.a < f.to) f.a = Math.min(f.to, f.a + dt * speed);
+  if (f.a <= 0 && f.to <= 0) game.fade = null;
+}
+function drawFade() {
+  const f = game.fade;
+  if (!f || f.a <= 0.001) return;
+  ctx.save();
+  ctx.fillStyle = `rgba(6, 8, 12, ${Math.min(1, f.a)})`;
+  ctx.fillRect(0, 0, W, H);
+  ctx.restore();
+}
+
+// Переход по карте: персонаж идёт к локации с анимацией пути
 function mapGoTo(idx) {
   const L = MAP_LOCS[idx];
   if (!L) return;
   game.map = null; // закрываем мгновенно, без сворачивания поверх новой сцены
+  game.mapTarget = null;
   if (L.id === "lake") {
-    if (game.scene !== "fishing") returnToPierFromVillage();
-  } else if (L.id === "fishing") {
-    enterShop();
-  } else if (L.id === "store") {
-    enterStore();
+    if (game.scene !== "fishing" && game.state === "village") {
+      startVillageToLake();
+    }
+  } else if (L.id === "fishing" || L.id === "store") {
+    if (game.scene === "village" && game.village && game.village.phase === "idle") {
+      // уже в деревне — идём в магазин сразу
+      if (L.id === "store") startVillageToStore();
+      else startVillageLeave();
+    } else if (game.scene === "fishing" && game.state === "idle") {
+      // на озере — уходим в деревню, дальше пойдёт mapTarget сам
+      game.mapTarget = L.id;
+      startCityLeave();
+    }
   }
+}
+
+// Дойдя до деревни с карты, автоматически идти к выбранному магазину
+function autoTravelFromVillage() {
+  const t = game.mapTarget;
+  game.mapTarget = null;
+  if (t === "fishing") startVillageLeave();
+  else if (t === "store") startVillageToStore();
 }
 
 // ---------- ОТРИСОВКА КАРТЫ ----------

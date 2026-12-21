@@ -133,6 +133,7 @@ function setStoreIdlePose(st) {
 }
 
 function enterStore() {
+  startFadeIn();
   game.scene = "store";
   game.village = null;
   game.shop = null;
@@ -174,6 +175,7 @@ function enterStore() {
 }
 
 function returnToVillageFromStore() {
+  startFadeIn();
   const hasBag = !!(game.groceriesBag && game.store && game.store.bagTaken);
   game.store = null;
   game.scene = "village";
@@ -506,7 +508,7 @@ function drawStoreScene() {
   roundRect(190, 250, 630, 290, 8); ctx.fill();
   ctx.fillStyle = "#57391f";
   ctx.fillRect(200, 260, 610, 270);
-  for (const sy of [390, 520]) {
+  for (const sy of [380, 454]) {
     ctx.fillStyle = "#8f6039";
     ctx.fillRect(200, sy, 610, 9);
     ctx.fillStyle = "rgba(255,225,175,0.3)";
@@ -519,16 +521,16 @@ function drawStoreScene() {
   for (let i = 0; i < STORE_GOODS.length; i++) {
     const col = i % 4, row = Math.floor(i / 4);
     const gx = 270 + col * 150;
-    const gy = [350, 478, 590][row] ?? 590;
+    const gy = [332, 406, 480][row] ?? 480;
     ctx.fillStyle = "rgba(20, 12, 7, 0.35)";
-    ctx.beginPath(); ctx.ellipse(gx, gy + 24, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
-    drawStoreGoodIcon(STORE_GOODS[i], gx, gy, 1.55);
+    ctx.beginPath(); ctx.ellipse(gx, gy + 18, 24, 5, 0, 0, Math.PI * 2); ctx.fill();
+    drawStoreGoodIcon(STORE_GOODS[i], gx, gy, 1.3);
     ctx.font = "bold 13px Segoe UI, Arial";
     ctx.fillStyle = "#f2e2c2";
-    ctx.fillText(STORE_GOODS[i].short, gx, gy + 42);
+    ctx.fillText(STORE_GOODS[i].short, gx, gy + 30);
     ctx.font = "12px Segoe UI, Arial";
     ctx.fillStyle = "#f0c97c";
-    ctx.fillText(`${STORE_GOODS[i].price} ₽`, gx, gy + 58);
+    ctx.fillText(`${STORE_GOODS[i].price} ₽`, gx, gy + 44);
   }
   if (game.storeShelfHover && st && !st.sellerOpen && st.phase === "idle") {
     ctx.strokeStyle = "rgba(255, 224, 138, 0.9)";

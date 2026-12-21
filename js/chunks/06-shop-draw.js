@@ -1426,7 +1426,7 @@ function drawShopHud() {
     }
     else if (sp.phase === "walkToItem") hint = "Идёт к полке…";
     else if (sp.phase === "pickItem") hint = "Берёт предмет с полки…";
-    else if (sp.phase === "toPocket") hint = "Кладёт покупку в сумку…";
+    else if (sp.phase === "toPocket") hint = "Кладёт покупку в рюкзак…";
     else if (sp.phase === "carryToCounter") hint = sp.carried && shopItemIsChair(sp.carried) ? "Несёт стул двумя руками к кассе…" : "Несёт покупку к кассе…";
     else if (sp.phase === "placeItem") hint = sp.carried && shopItemIsChair(sp.carried) ? "Ставит стул возле кассы…" : "Кладёт предмет у кассы…";
     else if (sp.phase === "stepBack") hint = "Отходит от прилавка…";

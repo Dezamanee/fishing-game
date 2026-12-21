@@ -10,7 +10,7 @@ function update(dt) {
   const prevBob = game.bobber ? { x: game.bobber.x, y: game.bobber.y } : null;
 
   updateFace(dt);
-  if (game.pocketOpen && !(game.scene === "fishing" && game.state === "idle")) closePocket();
+  if (game.pocketOpen && !pocketActive()) closePocket();
 
   if (game.message) {
     game.message.left -= dt;
@@ -72,6 +72,7 @@ function update(dt) {
   if (Math.abs(game.citySlide - cityTarget) < 0.004) game.citySlide = cityTarget;
   updateLineBend(dt, prevBob);
   updateMap(dt);
+  updateFade(dt);
 }
 
 // Диспетчер состояний: { состояние: функция }

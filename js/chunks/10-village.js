@@ -17,6 +17,7 @@ function pointInVillageStore(pt) {
 }
 
 function enterVillage(fromRight, hasBag) {
+  startFadeIn();
   game.scene = "village";
   game.cityHover = false;
   game.hoverBucket = false;
@@ -138,6 +139,7 @@ function villageEnter(dt, vl) {
       vl.offsetX = VILLAGE_STAND_X;
       vl.phase = vl.fromRight ? "turn" : "idle";
       vl.t = 0;
+      if (!vl.fromRight) autoTravelFromVillage();
     }
   }
   if (vl.phase === "enter") setVillageWalkPose(vl, vl.fromRight);
@@ -262,6 +264,7 @@ function startVillageToStore() {
 }
 
 function returnToPierFromVillage() {
+  startFadeIn();
   game.scene = "fishing";
   game.village = null;
   game.shop = null;
