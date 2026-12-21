@@ -24,9 +24,7 @@ const SHOP_ITEMS = [
   { name: "Рубашка клетчатая", short: "Рубашка", kind: "shirt", color: "#b2432e", price: 240 },
   { name: "Футболка белая", short: "Футболка", kind: "tshirt", color: "#efeae0", price: 110 },
   { name: "Дождевик жёлтый", short: "Дождевик", kind: "raincoat", color: "#e2c03a", price: 260 },
-  { name: "Штаны рабочие", short: "Штаны", kind: "pants", color: "#3f5877", price: 190 },
-  { name: "Стул складной", short: "Стул складной", kind: "chair", style: "folding", price: 150 },
-  { name: "Стул деревянный", short: "Стул дерев.", kind: "chair", style: "wood", price: 220 }
+  { name: "Штаны рабочие", short: "Штаны", kind: "pants", color: "#3f5877", price: 190 }
 ];
 
 function shopUnitRect(unit) {

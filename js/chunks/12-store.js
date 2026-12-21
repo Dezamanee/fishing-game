@@ -5,14 +5,18 @@
 // ============================================================
 // ---------- ОБЫЧНЫЙ (НЕ РЫБОЛОВНЫЙ) МАГАЗИН «ПРОДУКТЫ» ----------
 const STORE_GOODS = [
-  { id: "bread",   name: "Хлеб",     short: "Хлеб",     price: 25 },
-  { id: "milk",    name: "Молоко",   short: "Молоко",   price: 35 },
-  { id: "eggs",    name: "Яйца",     short: "Яйца",     price: 45 },
-  { id: "sausage", name: "Колбаса",  short: "Колбаса",  price: 90 },
-  { id: "cheese",  name: "Сыр",      short: "Сыр",      price: 80 },
-  { id: "canned",  name: "Консервы", short: "Консервы", price: 65 },
-  { id: "tea",     name: "Чай",      short: "Чай",      price: 50 },
-  { id: "matches", name: "Спички",   short: "Спички",   price: 10 }
+  { id: "bread",     name: "Хлеб",     short: "Хлеб",     kind: "food", price: 25 },
+  { id: "milk",      name: "Молоко",   short: "Молоко",   kind: "food", price: 35 },
+  { id: "eggs",      name: "Яйца",     short: "Яйца",     kind: "food", price: 45 },
+  { id: "sausage",   name: "Колбаса",  short: "Колбаса",  kind: "food", price: 90 },
+  { id: "cheese",    name: "Сыр",      short: "Сыр",      kind: "food", price: 80 },
+  { id: "canned",    name: "Консервы", short: "Консервы", kind: "food", price: 65 },
+  { id: "condensed", name: "Сгущёнка", short: "Сгущёнка", kind: "food", price: 55 },
+  { id: "tea",       name: "Чай",      short: "Чай",      kind: "food", price: 50 },
+  { id: "matches",   name: "Спички",   short: "Спички",   kind: "food", price: 10 },
+  { id: "sugar",     name: "Сахар",    short: "Сахар",    kind: "food", price: 40 },
+  { id: "chair-f",   name: "Стул скл.", short: "Стул скл.", kind: "chair", style: "folding", price: 150 },
+  { id: "chair-w",   name: "Стул дер.", short: "Стул дер.", kind: "chair", style: "wood", price: 220 }
 ];
 
 const STORE_START_X = -280;
@@ -63,7 +67,7 @@ function pointInStoreClose(pt) {
   return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
 }
 function storeItemRect(i) {
-  const p = STORE_PANEL, pad = 18, gap = 10, cols = 4, rows = 2;
+  const p = STORE_PANEL, pad = 18, gap = 10, cols = 4, rows = 3;
   const top = p.y + 76;
   const cellW = (p.w - pad * 2 - gap * (cols - 1)) / cols;
   const cellH = (p.h - 76 - pad - gap * (rows - 1)) / rows;
@@ -369,6 +373,41 @@ function drawStoreGoodIcon(good, cx, cy, scale) {
     ctx.strokeStyle = "#c9a06a"; ctx.lineWidth = 1.4;
     ctx.beginPath(); ctx.moveTo(4, -7); ctx.lineTo(12, -15); ctx.stroke();
     ctx.fillStyle = "#b2432e"; ctx.beginPath(); ctx.arc(12, -15, 2.3, 0, Math.PI * 2); ctx.fill();
+  } else if (good.id === "condensed") {
+    // Сгущёнка: бело-голубая банка с наклонной этикеткой
+    ctx.fillStyle = "#d8e4ec"; ctx.strokeStyle = "#4a5a66"; ctx.lineWidth = 1.8;
+    roundRect(-9, -6, 18, 20, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#3f78b8"; ctx.fillRect(-9, -2, 18, 8);
+    ctx.fillStyle = "#eaf3f7"; ctx.fillRect(-2, -8, 4, 4);
+    ctx.fillStyle = "#2b5a8a"; ctx.font = "bold 6px Segoe UI, Arial"; ctx.textAlign = "center";
+    ctx.fillText("МАК", 0, -9);
+  } else if (good.id === "sugar") {
+    ctx.fillStyle = "#f7f3ea"; ctx.strokeStyle = outline; ctx.lineWidth = 1.8;
+    roundRect(-12, -8, 24, 18, 3); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#d8b36a"; ctx.fillRect(-12, 2, 24, 5);
+    ctx.fillStyle = "#8a5a26"; for (const sx of [-6, 0, 6]) { ctx.beginPath(); ctx.moveTo(sx, 2); ctx.lineTo(sx + 4, 8); ctx.stroke(); }
+  } else if (good.id === "chair-f") {
+    // Складной стул
+    ctx.strokeStyle = "#5a4326"; ctx.lineWidth = 2.4; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-12, 17); ctx.lineTo(-9, -6); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(2, 17); ctx.lineTo(10, -2); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-14, -2); ctx.lineTo(9, -10); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(-12, 17); ctx.lineTo(12, 13); ctx.stroke();
+    ctx.fillStyle = "#7a4d28";
+    ctx.beginPath(); ctx.moveTo(-15, -1); ctx.lineTo(10, -11); ctx.lineTo(13, -1); ctx.lineTo(-8, 8); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#c9a06a"; ctx.fillRect(-13, 2, 24, 3);
+  } else if (good.id === "chair-w") {
+    // Деревянный стул
+    ctx.strokeStyle = "#5a3c20"; ctx.lineWidth = 2.6; ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(-10, 18); ctx.lineTo(-10, -4); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(10, 18); ctx.lineTo(10, -4); ctx.stroke();
+    ctx.fillStyle = "#a57a45";
+    ctx.beginPath(); ctx.moveTo(-14, -8); ctx.lineTo(14, -8); ctx.lineTo(12, 0); ctx.lineTo(-12, 0); ctx.closePath();
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = "#8a5f2f";
+    ctx.fillRect(-14, -8, 28, 3);
+    ctx.fillStyle = "#6b4520"; ctx.fillRect(-13, 0, 4, 18); ctx.fillStyle = "#6b4520"; ctx.fillRect(9, 0, 4, 18);
   }
   ctx.restore();
 }
@@ -480,7 +519,7 @@ function drawStoreScene() {
   for (let i = 0; i < STORE_GOODS.length; i++) {
     const col = i % 4, row = Math.floor(i / 4);
     const gx = 270 + col * 150;
-    const gy = row === 0 ? 350 : 478;
+    const gy = [350, 478, 590][row] ?? 590;
     ctx.fillStyle = "rgba(20, 12, 7, 0.35)";
     ctx.beginPath(); ctx.ellipse(gx, gy + 24, 28, 6, 0, 0, Math.PI * 2); ctx.fill();
     drawStoreGoodIcon(STORE_GOODS[i], gx, gy, 1.55);
