@@ -1,7 +1,8 @@
 // ============================================================
 //  ЧАНК: 16-map — карта локаций «Рыбалка»
 //  Карта деревни «Одэро»: assets/map/map-odero-3d-houses.png (320x200),
-//  поверх — руки (assets/map/hands-overlay.png) и иконки из
+//  руки (assets/map/hands-overlay.png) рисуются ЗА картой и выступают
+//  за её края, поверх — рамка и уменьшенные иконки из
 //  assets/map/icons-sheet.png (кадры 40x40: shop-fish, shop-fish-hover,
 //  shop-grocery, shop-grocery-hover, bus-stop, bus-stop-hover).
 //  Рисуется 1:1 без сглаживания, масштаб только целым множителем.
@@ -25,16 +26,18 @@ mapIconsImg.onerror = () => { mapIconsReady = false; };
 mapIconsImg.src = "assets/map/icons-sheet.png";
 
 const MAP_IMG_W = 320, MAP_IMG_H = 200;
-const MAP_ICON_FRAME = 40;
-const MAP_ICON_ANCHOR = { x: 20, y: 36 }; // точка установки: низ по центру
+const MAP_ICON_FRAME = 40;                         // размер кадра в icons-sheet.png
+const MAP_ICON_SIZE = 24;                          // размер иконки на карте (было 40 — крупно)
+const MAP_ICON_ANCHOR = { x: MAP_ICON_SIZE / 2, y: MAP_ICON_SIZE * 0.9 }; // низ по центру
+const MAP_FRAME = 10;                              // толщина рамки вокруг карты, px экрана
 
-// Локации на карте (координаты в пикселях карты 320x200).
+// Локации на карте (координаты в пикселях карты 320x200, L.x/L.y — точка якоря иконки).
 // frame / hoverFrame — кадры в icons-sheet.png: 0 shop-fish, 1 shop-fish-hover,
 // 2 shop-grocery, 3 shop-grocery-hover, 4 bus-stop, 5 bus-stop-hover.
 const MAP_LOCS = [
-  { id: "fishing", name: "Рыболовный магазин", frame: 0, hoverFrame: 1, x: 150, y: 105 },
-  { id: "store", name: "Магазин «Продукты»", frame: 2, hoverFrame: 3, x: 205, y: 122 },
-  { id: "bus", name: "Автобусная остановка", frame: 4, hoverFrame: 5, x: 250, y: 178 },
+  { id: "fishing", name: "Рыболовный магазин", frame: 0, hoverFrame: 1, x: 63, y: 54 },
+  { id: "store", name: "Магазин «Продукты»", frame: 2, hoverFrame: 3, x: 184, y: 44 },
+  { id: "bus", name: "Автобусная остановка", frame: 4, hoverFrame: 5, x: 249, y: 80 },
   { id: "lake", name: "Озеро · причал", zone: { x: 8, y: 100, w: 152, h: 96 } }
 ];
 
@@ -85,8 +88,9 @@ function mapLocIdAt(pt) {
       const z = L.zone;
       if (mx >= z.x && mx <= z.x + z.w && my >= z.y && my <= z.y + z.h) return i;
     } else {
-      const x0 = L.x - MAP_ICON_ANCHOR.x, y0 = L.y - MAP_ICON_ANCHOR.y;
-      if (mx >= x0 && mx <= x0 + MAP_ICON_FRAME && my >= y0 && my <= y0 + MAP_ICON_FRAME) return i;
+      const pad = 3;
+      const x0 = L.x - MAP_ICON_ANCHOR.x - pad, y0 = L.y - MAP_ICON_ANCHOR.y - pad;
+      if (mx >= x0 && mx <= x0 + MAP_ICON_SIZE + pad * 2 && my >= y0 && my <= y0 + MAP_ICON_SIZE + pad * 2) return i;
     }
   }
   return -1;
@@ -156,6 +160,70 @@ function autoTravelFromVillage() {
 }
 
 // ---------- ОТРИСОВКА КАРТЫ ----------
+// Руки держат карту СЗАДИ: оверлей 320x200 увеличивается и сдвигается наружу,
+// а карта с рамкой рисуется поверх него.
+function drawMapHands(r) {
+  if (!mapHandsReady) return;
+  const hs = 1.22; // руки крупнее карты
+  const out = 10;  // на сколько пикселей карты руки выступают за её левый/правый край
+  const dw = Math.round(160 * hs * r.scale);
+  const dh = Math.round(200 * hs * r.scale);
+  const dy = Math.round(r.y + (100 - 100 * hs) * r.scale);
+  const dxL = Math.round(r.x + (160 - 160 * hs - out) * r.scale);
+  const dxR = Math.round(r.x + (160 + out) * r.scale);
+  ctx.drawImage(mapHandsImg, 0, 0, 160, 200, dxL, dy, dw, dh);
+  ctx.drawImage(mapHandsImg, 160, 0, 160, 200, dxR, dy, dw, dh);
+}
+
+// Деревянная рамка вокруг карты
+function drawMapFrame(r) {
+  const t = MAP_FRAME;
+  const fx = r.x - t, fy = r.y - t, fw = r.w + t * 2, fh = r.h + t * 2;
+  // тень
+  ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+  roundRect(fx + 4, fy + 7, fw, fh, 12);
+  ctx.fill();
+  // основа
+  ctx.fillStyle = "#3a2614";
+  roundRect(fx, fy, fw, fh, 10);
+  ctx.fill();
+  ctx.fillStyle = "#7a4d28";
+  roundRect(fx + 2, fy + 2, fw - 4, fh - 4, 8);
+  ctx.fill();
+  // скосы: сверху светлее, снизу темнее
+  ctx.strokeStyle = "rgba(255, 222, 160, 0.35)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(fx + 8, fy + 3);
+  ctx.lineTo(fx + fw - 8, fy + 3);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
+  ctx.beginPath();
+  ctx.moveTo(fx + 8, fy + fh - 3);
+  ctx.lineTo(fx + fw - 8, fy + fh - 3);
+  ctx.stroke();
+  // золотая внутренняя окантовка
+  ctx.strokeStyle = "#c89557";
+  ctx.lineWidth = 1.5;
+  roundRect(fx + 6, fy + 6, fw - 12, fh - 12, 5);
+  ctx.stroke();
+  // заклёпки по углам
+  const rivets = [
+    [fx + 5, fy + 5], [fx + fw - 5, fy + 5],
+    [fx + 5, fy + fh - 5], [fx + fw - 5, fy + fh - 5]
+  ];
+  for (const [px, py] of rivets) {
+    ctx.fillStyle = "#2a180b";
+    ctx.beginPath();
+    ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#e6bd72";
+    ctx.beginPath();
+    ctx.arc(px, py, 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
 function drawMap() {
   const m = game.map;
   if (!m) return;
@@ -169,9 +237,18 @@ function drawMap() {
 
   ctx.imageSmoothingEnabled = false;
 
-  // Карта 320x200 целым масштабом
+  // Руки — позади карты, видны только снаружи её краёв
+  drawMapHands(r);
+
+  // Рамка
+  drawMapFrame(r);
+
+  // Карта 320x200 целым масштабом поверх рук и рамки
   if (mapBgReady) {
     ctx.drawImage(mapBgImg, r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = "rgba(16, 10, 5, 0.85)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
   } else {
     ctx.fillStyle = "#2f3b26";
     ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -193,22 +270,22 @@ function drawMap() {
     ctx.shadowBlur = 0;
   }
 
-  // Иконки локаций: кадр 40x40, якорь — низ по центру; при наведении hover-кадр
+  // Уменьшенные иконки локаций: якорь — низ по центру; при наведении hover-кадр
   if (mapIconsReady) {
     for (let i = 0; i < MAP_LOCS.length; i++) {
       const L = MAP_LOCS[i];
       if (L.zone) continue;
       const fr = m.hover === i ? L.hoverFrame : L.frame;
+      const fs = Math.round(MAP_ICON_SIZE * r.scale);
       const dx = Math.round(r.x + (L.x - MAP_ICON_ANCHOR.x) * r.scale);
       const dy = Math.round(r.y + (L.y - MAP_ICON_ANCHOR.y) * r.scale);
-      const fs = MAP_ICON_FRAME * r.scale;
+      // лёгкая тень под иконкой
+      ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+      ctx.beginPath();
+      ctx.ellipse(dx + fs / 2, dy + fs * 0.94, fs * 0.34, fs * 0.11, 0, 0, Math.PI * 2);
+      ctx.fill();
       ctx.drawImage(mapIconsImg, fr * MAP_ICON_FRAME, 0, MAP_ICON_FRAME, MAP_ICON_FRAME, dx, dy, fs, fs);
     }
-  }
-
-  // Руки держат карту: оверлей 320x200 накладывается в (0,0) карты
-  if (mapHandsReady) {
-    ctx.drawImage(mapHandsImg, r.x, r.y, r.w, r.h);
   }
 
   // Подпись локации под курсором

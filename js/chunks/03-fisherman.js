@@ -344,6 +344,10 @@ function updateReaction(dt) {
 
 function handleAction() {
   if (game.state === "idle" || (game.state === "result" && game.stateTime > 0.35 && !game.returnWalk && !game.stow && !game.reaction)) {
+    if (bucketFull()) {
+      showMessage("Ведро полно — продай улов в городе", "#ffe2a0", 1.8);
+      return;
+    }
     if (game.state === "result") game.message = null;
     cast();
   } else if (game.state === "biting") {
@@ -411,10 +415,7 @@ function startBucketVisit() {
 function closeBucketVisit() {
   const st = game.stow;
   if (!bucketSeated()) return;
-  if (bucketFull()) {
-    st.invOpen = false;
-    return;
-  }
+  st.invOpen = false;
   st.phase = "standUp";
   st.t = 0;
 }
