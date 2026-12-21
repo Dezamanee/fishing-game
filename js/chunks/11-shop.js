@@ -441,7 +441,7 @@ function startShopPick(index) {
     return;
   }
   if (shopItemIsSmall(it) && !canAddPocketItem({ kind: it.kind, name: it.name })) {
-    showMessage("В кармане нет свободного места", "#ffd98a", 1.6);
+    showMessage("В сумке нет свободного места", "#ffd98a", 1.6);
     return;
   }
   sp.sellerOpen = false;
@@ -833,7 +833,7 @@ function shopToPocket(dt, sp) {
   if (p >= 0.58 && sp.carried) {
     const it = sp.carried;
     addPocketItem({ kind: it.kind, name: it.name, qty: 1 });
-    showMessage(`${it.name} — в кармане`, "#ffe2a0", 1.5);
+    showMessage(`${it.name} — в сумке`, "#ffe2a0", 1.5);
     sp.carried = null;
   }
   if (p >= 1) {

@@ -38,6 +38,7 @@ function updateHover(pt) {
   const overPocket = pointInPocket(pt);
   const pocketSlot = pocketSlotAtPoint(pt);
   const overPocketSlot = pocketSlot >= 0;
+  const overPocketMap = pointInPocketMap(pt);
   const overSign = game.scene === "village" && game.state === "village" && game.village &&
     game.village.phase === "idle" && pointInShopSign(pt);
   const overLakeSign = game.scene === "village" && game.state === "village" && game.village &&
@@ -68,6 +69,7 @@ function updateHover(pt) {
   game.hoverBait = false;
   game.hoverPocket = overPocket;
   game.pocketSlotHover = pocketSlot;
+  game.pocketMapHover = pointInPocketMap(pt);
   game.signHover = overSign;
   game.lakeSignHover = overLakeSign;
   game.storeHover = overStore;
@@ -79,7 +81,7 @@ function updateHover(pt) {
   game.storeItemHover = storeIdx;
   game.shopExitHover = overShopExit;
   game.shopDoorHover = overShopDoor;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overSign || overLakeSign || overStore || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
+  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overPocketMap || overSign || overLakeSign || overStore || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -191,6 +193,12 @@ canvas.addEventListener("pointerdown", (e) => {
         updateHover(pt);
         return;
       }
+      if (pointInPocketMap(pt)) {
+        closePocket();
+        showMessage("Карта локаций появится позже", "#ffe2a0", 1.7);
+        updateHover(pt);
+        return;
+      }
       if (pointInPocket(pt)) {
         closePocket();
         updateHover(pt);
@@ -251,6 +259,7 @@ canvas.addEventListener("pointerleave", () => {
   game.hoverBait = false;
   game.hoverPocket = false;
   game.pocketSlotHover = -1;
+  game.pocketMapHover = false;
   canvas.style.cursor = "default";
 });
 window.addEventListener("pointerup", () => { game.zoneHold = false; });

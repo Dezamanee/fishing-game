@@ -3898,7 +3898,7 @@ function drawHud() {
 
   // подсказка
   let hint = "";
-  if (game.state === "idle") hint = "ПРОБЕЛ/КЛИК — заброс · ведро — улов · карман на груди — предметы";
+  if (game.state === "idle") hint = "ПРОБЕЛ/КЛИК — заброс · ведро — улов · сумка на плече — предметы";
   else if (game.state === "casting") hint = "Заброс…";
   else if (game.state === "waiting") hint = "Ждём поклёвку…";
   else if (game.state === "biting") hint = "КЛЮЁТ! ПРОБЕЛ или КЛИК — подсекай!";
