@@ -191,7 +191,7 @@ const game = {
   shopkeeperHover: false, // курсор на продавце за прилавком
   sellerHover: -1,      // товар под курсором в окне покупки у продавца
   hoverBait: false,     // курсор на кнопке прикормки (старая кнопка)
-  pocket: [null, null, null, null], // мини-инвентарь в рюкзаке: 4 ячейки для мелочей
+  pocket: new Array(30).fill(null), // инвентарь-рюкзак 6×5: 30 слотов, индекс = row * 6 + col
   pocketOpen: false,
   hoverPocket: false,
   pocketSlotHover: -1,

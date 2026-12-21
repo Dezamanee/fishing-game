@@ -246,7 +246,7 @@ function pocketClickAt(pt) {
   if (game.pocketOpen) {
     const slot = pocketSlotAtPoint(pt);
     if (slot >= 0) { usePocketSlot(slot); return true; }
-    if (pointInPocketMap(pt)) { openMap(); return true; }
+    if (pointInPocketMap(pt)) { onMapButtonClick(); return true; }
     if (pointInPocket(pt)) { closePocket(); return true; }
     if (!pointInPocketPanel(pt)) { closePocket(); return true; }
     return true;

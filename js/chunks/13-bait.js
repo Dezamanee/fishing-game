@@ -608,8 +608,53 @@ function drawBaitButton() {
   ctx.restore();
 }
 
-// ---------- РЮКЗАК: МИНИ-ИНВЕНТАРЬ НА ЧЕТЫРЕ ЯЧЕЙКИ ----------
-const POCKET_PANEL = { x: 280, y: 268, w: 560, h: 232 };
+// ---------- РЮКЗАК: ИНВЕНТАРЬ 6×5 (30 СЛОТОВ) ----------
+// Ассеты: assets/ui/inventory/ — набор 2× (база рюкзака 195×210 → 390×420),
+// рисуется 1:1 целыми координатами, только nearest-neighbor.
+const pocketBgImg = new Image();
+let pocketBgReady = false;
+pocketBgImg.onload = () => { pocketBgReady = true; };
+pocketBgImg.src = "assets/ui/inventory/odero-inventory-backpack-390x420.png";
+
+const pocketMapImg = new Image();
+let pocketMapReady = false;
+pocketMapImg.onload = () => { pocketMapReady = true; };
+pocketMapImg.src = "assets/ui/inventory/odero-map-icon-374x374.png";
+
+const pocketMapHoverImg = new Image();
+let pocketMapHoverReady = false;
+pocketMapHoverImg.onload = () => { pocketMapHoverReady = true; };
+pocketMapHoverImg.src = "assets/ui/inventory/odero-map-icon-hover-374x374.png";
+
+// Окно рюкзака 390×420 (набор 2×, 1:1) по центру экрана
+const POCKET_UI = { w: 390, h: 420, x: Math.round((W - 390) / 2), y: Math.round((H - 420) / 2) };
+const POCKET_COLS = 6;
+const POCKET_ROWS = 5;
+const POCKET_SLOTS = POCKET_COLS * POCKET_ROWS; // 30 слотов, индекс = row * 6 + col
+
+// Сетка слотов из ТЗ (раздел 3), координаты для базы 195×210.
+// В окне 2× все значения умножаются на POCKET_GRID.scale (= 2).
+const POCKET_GRID = {
+  scale: 2,
+  w: 18,                             // ширина слота (база 1×)
+  colX: [36, 57, 78, 99, 120, 141],  // левые края колонок (база 1×)
+  rows: [                            // y и высота ряда (база 1×)
+    { y: 33, h: 22 },
+    { y: 58, h: 22 },
+    { y: 83, h: 20 },
+    { y: 107, h: 21 },
+    { y: 132, h: 21 }
+  ]
+};
+
+// Кнопка карты в углу рюкзака (раздел 4 ТЗ).
+// Рекомендованный размер 96 px (48 при базе 1×) перекрыл бы слот r0c5,
+// поэтому по правилу «при нехватке места уменьшить кнопку» взят максимум,
+// который помещается в углу вне сетки: 390 - 12 (отступ) - 324 (край сетки) = 54 px.
+const MAP_BUTTON_CORNER = "top-right"; // "top-right" | "top-left" | "bottom-right" | "bottom-left"
+const MAP_BUTTON_SIZE = 54;            // px при базе 390×420
+const MAP_BUTTON_MARGIN = 12;          // отступ от края рюкзака (6 px при базе 1×)
+
 // Рюкзак за спиной: координаты в пикселях спрайта (112x152)
 const BACKPACK_BOX = { x: -3, y: 64, w: 18, h: 40 };
 const BACKPACK_SHOULDER = { x: 21.5, y: 52.5 }; // центр плеча в спрайтовых координатах
@@ -690,29 +735,54 @@ function pointInPocket(pt) {
 
 function pointInPocketPanel(pt) {
   if (!game.pocketOpen) return false;
-  const p = POCKET_PANEL;
+  const p = POCKET_UI;
   return pt.x >= p.x && pt.x <= p.x + p.w && pt.y >= p.y && pt.y <= p.y + p.h;
 }
 
+// Прямоугольник кнопки карты в углу рюкзака (экранные координаты)
+function mapButtonRect() {
+  const S = MAP_BUTTON_SIZE, m = MAP_BUTTON_MARGIN;
+  const px = POCKET_UI.x, py = POCKET_UI.y, pw = POCKET_UI.w, ph = POCKET_UI.h;
+  let x, y;
+  if (MAP_BUTTON_CORNER === "top-left") { x = px + m; y = py + m; }
+  else if (MAP_BUTTON_CORNER === "bottom-right") { x = px + pw - S - m; y = py + ph - S - m; }
+  else if (MAP_BUTTON_CORNER === "bottom-left") { x = px + m; y = py + ph - S - m; }
+  else { x = px + pw - S - m; y = py + m; } // top-right (по умолчанию)
+  return { x, y, w: S, h: S };
+}
+
 function pocketMapRect() {
-  const p = POCKET_PANEL, mw = 84, mh = 60;
-  return { x: p.x + p.w - mw - 16, y: p.y + p.h - mh - 16, w: mw, h: mh };
+  return mapButtonRect();
 }
 
 function pointInPocketMap(pt) {
   if (!game.pocketOpen) return false;
-  const m = pocketMapRect();
+  const m = mapButtonRect();
   return pt.x >= m.x && pt.x <= m.x + m.w && pt.y >= m.y && pt.y <= m.y + m.h;
 }
 
+// Действие кнопки карты рюкзака — открыть существующий экран карты локаций
+function onMapButtonClick() {
+  openMap();
+}
+
+// Прямоугольник слота по индексу 0..29 (index = row * 6 + col), экранные координаты
 function pocketSlotRect(i) {
-  const p = POCKET_PANEL, sw = 68, sh = 68;
-  return { x: p.x + 18 + i * (sw + 12), y: p.y + 44, w: sw, h: sh };
+  const col = i % POCKET_COLS;
+  const row = Math.floor(i / POCKET_COLS);
+  const g = POCKET_GRID, k = g.scale, rowDef = g.rows[row];
+  if (!rowDef || col < 0 || col >= POCKET_COLS) return { x: 0, y: 0, w: 0, h: 0 };
+  return {
+    x: POCKET_UI.x + g.colX[col] * k,
+    y: POCKET_UI.y + rowDef.y * k,
+    w: g.w * k,
+    h: rowDef.h * k
+  };
 }
 
 function pocketSlotAtPoint(pt) {
   if (!game.pocketOpen) return -1;
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < POCKET_SLOTS; i++) {
     const r = pocketSlotRect(i);
     if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
   }
@@ -968,123 +1038,129 @@ function drawPocketOnCharacter(fullSheetMode) {
   drawPocketHoverLabel();
 }
 
+// Кнопка карты в углу рюкзака: обычный / hover спрайт, один и тот же квадратный холст
+function drawPocketMapButton() {
+  const m = mapButtonRect();
+  const hot = !!game.pocketMapHover;
+  const img = hot ? pocketMapHoverImg : pocketMapImg;
+  const ready = hot ? pocketMapHoverReady : pocketMapReady;
+  ctx.save();
+  ctx.imageSmoothingEnabled = false;
+  if (ready) {
+    ctx.drawImage(img, 0, 0, img.naturalWidth, img.naturalHeight, m.x, m.y, m.w, m.h);
+  } else {
+    // заглушка, пока спрайт кнопки не загрузился
+    ctx.fillStyle = hot ? "#f3e59a" : "#e8d9ae";
+    roundRect(m.x + 6, m.y + 6, m.w - 12, m.h - 12, 4);
+    ctx.fill();
+    ctx.strokeStyle = "#5a4626";
+    ctx.lineWidth = 2;
+    roundRect(m.x + 6, m.y + 6, m.w - 12, m.h - 12, 4);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function drawPocketPanel() {
   if (!game.pocketOpen) return;
-  const p = POCKET_PANEL;
+  const p = POCKET_UI;
   ctx.save();
-  ctx.fillStyle = "rgba(5, 12, 18, 0.4)";
-  roundRect(p.x + 5, p.y + 6, p.w, p.h, 14);
-  ctx.fill();
-  ctx.fillStyle = "rgba(16, 27, 38, 0.95)";
-  roundRect(p.x, p.y, p.w, p.h, 14);
-  ctx.fill();
-  ctx.strokeStyle = "#c89557";
-  ctx.lineWidth = 2;
-  roundRect(p.x + 1, p.y + 1, p.w - 2, p.h - 2, 13);
-  ctx.stroke();
-  // заголовок
-  ctx.textAlign = "left";
-  ctx.font = "bold 19px Segoe UI, Arial";
-  ctx.fillStyle = "#f4e2bb";
-  ctx.fillText("Рюкзак", p.x + 18, p.y + 30);
-  ctx.textAlign = "right";
-  ctx.font = "11px Segoe UI, Arial";
-  ctx.fillStyle = "#9fb6c3";
-  ctx.fillText("инвентарь · 4 ячейки", p.x + p.w - 18, p.y + 29);
-  // четыре ячейки
-  for (let i = 0; i < 4; i++) {
+
+  // лёгкое затемнение сцены под открытым рюкзаком
+  ctx.fillStyle = "rgba(5, 10, 16, 0.35)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.imageSmoothingEnabled = false;
+
+  // 1) фон рюкзака: 390×420 (набор 2×), 1:1, целые координаты
+  if (pocketBgReady) {
+    ctx.drawImage(pocketBgImg, p.x, p.y, p.w, p.h);
+  } else {
+    ctx.fillStyle = "#3a2614";
+    roundRect(p.x, p.y, p.w, p.h, 16);
+    ctx.fill();
+  }
+
+  // 2) предметы в слотах 6×5 (индекс = row * 6 + col); пустой слот — просто фон
+  for (let i = 0; i < POCKET_SLOTS; i++) {
     const r = pocketSlotRect(i);
     const it = game.pocket[i];
     const hov = game.pocketSlotHover === i;
-    ctx.fillStyle = hov ? "rgba(42, 66, 80, 0.95)" : "rgba(20, 37, 49, 0.95)";
-    roundRect(r.x, r.y, r.w, r.h, 8);
-    ctx.fill();
-    ctx.strokeStyle = hov ? "#ffe08a" : "rgba(160, 125, 80, 0.7)";
-    ctx.lineWidth = hov ? 2 : 1.4;
-    roundRect(r.x, r.y, r.w, r.h, 8);
-    ctx.stroke();
-    if (it && it.qty > 0) {
-      drawPocketItemIcon(it, r.x + r.w / 2, r.y + r.h / 2 - 4);
-      if (it.qty > 1) {
-        ctx.fillStyle = "rgba(6, 14, 20, 0.85)";
-        roundRect(r.x + r.w - 26, r.y + r.h - 21, 22, 17, 6);
-        ctx.fill();
-        ctx.textAlign = "center";
-        ctx.font = "bold 11px Segoe UI, Arial";
-        ctx.fillStyle = "#ffe7ad";
-        ctx.fillText(`×${it.qty}`, r.x + r.w - 15, r.y + r.h - 9);
-      }
+    if (hov) {
+      ctx.fillStyle = "rgba(255, 228, 150, 0.12)";
+      ctx.fillRect(r.x, r.y, r.w, r.h);
+      ctx.strokeStyle = "rgba(255, 224, 138, 0.95)";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(r.x - 1, r.y - 1, r.w + 2, r.h + 2);
+    }
+    if (!it || !it.qty) continue;
+    // предмет центрируем в прямоугольнике слота и масштабируем под слот
+    const fit = Math.min(1, (r.w - 4) / 30, (r.h - 4) / 31);
+    ctx.save();
+    ctx.translate(Math.round(r.x + r.w / 2), Math.round(r.y + r.h / 2));
+    if (fit !== 1) ctx.scale(fit, fit);
+    drawPocketItemIcon(it, 0, 0);
+    ctx.restore();
+    if (it.qty > 1) {
+      const bw = 18, bh = 12;
+      const bx = r.x + r.w - bw - 2, by = r.y + r.h - bh - 2;
+      ctx.fillStyle = "rgba(6, 14, 20, 0.88)";
+      roundRect(bx, by, bw, bh, 3);
+      ctx.fill();
       ctx.textAlign = "center";
-      ctx.font = "bold 12px Segoe UI, Arial";
-      ctx.fillStyle = "#e6f1f5";
-      ctx.fillText(it.name, r.x + r.w / 2, r.y + r.h + 16);
-    } else {
-      ctx.textAlign = "center";
-      ctx.font = "12px Segoe UI, Arial";
-      ctx.fillStyle = "rgba(170, 195, 205, 0.55)";
-      ctx.fillText("пусто", r.x + r.w / 2, r.y + r.h / 2 + 4);
+      ctx.textBaseline = "middle";
+      ctx.font = "bold 10px Segoe UI, Arial";
+      ctx.fillStyle = "#ffe7ad";
+      ctx.fillText(`×${it.qty}`, bx + bw / 2, by + bh / 2 + 0.5);
+      ctx.textBaseline = "alphabetic";
     }
   }
-  // описание выбранного предмета справа
-  const infoX = p.x + 342;
-  const sel = game.pocketSlotHover >= 0 ? game.pocket[game.pocketSlotHover] : game.pocket.find((it) => it && it.qty > 0);
-  ctx.textAlign = "left";
-  if (sel) {
-    ctx.font = "bold 14px Segoe UI, Arial";
-    ctx.fillStyle = "#f4e2bb";
-    ctx.fillText(sel.name, infoX, p.y + 58);
-    ctx.font = "12px Segoe UI, Arial";
-    ctx.fillStyle = "#b7ccd6";
-    const lines = sel.kind === "bait"
-      ? ["Клик — взять", "прикормку и", "прикормить воду."]
-      : ["Запасной крючок.", "Уже привязан", "к удочке."];
-    lines.forEach((ln, k) => ctx.fillText(ln, infoX, p.y + 80 + k * 17));
-  } else {
-    ctx.font = "12px Segoe UI, Arial";
-    ctx.fillStyle = "#b7ccd6";
-    ctx.fillText("В рюкзаке пусто.", infoX, p.y + 70);
-    ctx.fillText("Сюда кладутся", infoX, p.y + 90);
-    ctx.fillText("крючки и прикормка.", infoX, p.y + 108);
-  }
-  ctx.textAlign = "left";
-  ctx.font = "11px Segoe UI, Arial";
-  ctx.fillStyle = "rgba(160, 185, 195, 0.65)";
-  ctx.fillText("ESC или клик по рюкзаку — закрыть", p.x + 18, p.y + p.h - 14);
 
-  // Свёрнутая пополам карта — с краю панели (заготовка под карту локаций)
-  const mw = 84, mh = 60, mx = p.x + p.w - mw - 16, my = p.y + p.h - mh - 16;
-  const mapHot = game.pocketMapHover;
-  ctx.shadowColor = mapHot ? "rgba(255, 222, 130, 0.9)" : "rgba(0,0,0,0.5)";
-  ctx.shadowBlur = mapHot ? 12 : 4;
-  ctx.fillStyle = "#e8d9ae";
-  roundRect(mx, my, mw, mh, 5); ctx.fill();
-  ctx.shadowBlur = 0;
-  ctx.strokeStyle = mapHot ? "#ffe08a" : "#5a4626";
-  ctx.lineWidth = mapHot ? 2.2 : 1.5;
-  roundRect(mx, my, mw, mh, 5); ctx.stroke();
-  // линия сгиба посередине (карта свёрнута пополам)
-  ctx.strokeStyle = mapHot ? "#ffe08a" : "rgba(90,70,38,0.8)";
-  ctx.lineWidth = 1.6;
-  ctx.setLineDash([4, 3]);
-  ctx.beginPath(); ctx.moveTo(mx + mw / 2, my + 3); ctx.lineTo(mx + mw / 2, my + mh - 3); ctx.stroke();
-  ctx.setLineDash([]);
-  // мини-узор как намёк на карту (острово/причал)
-  ctx.fillStyle = "#b7a16e";
-  ctx.beginPath(); ctx.ellipse(mx + mw / 2 - 14, my + 26, 8, 5, 0.3, 0, Math.PI * 2); ctx.fill();
-  ctx.beginPath(); ctx.arc(mx + mw - 30, my + 20, 4, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = "rgba(90,70,38,0.7)";
-  ctx.lineWidth = 1.4;
-  ctx.beginPath(); ctx.moveTo(mx + mw - 30, my + 24); ctx.lineTo(mx + mw - 22, my + 44); ctx.stroke();
-  // крестик-метка локации вулкац — нет, маленькая метка
-  ctx.strokeStyle = "#a03d2b"; ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(mx + mw - 10, my + 36); ctx.lineTo(mx + mw - 6, my + 42 - 8); ctx.stroke(); ctx.lineTo(mx + mw - 2, my + 36); ctx.stroke();
-  // подпись
+  // 3) кнопка карты поверх предметов (в углу рюкзака, вне сетки слотов)
+  drawPocketMapButton();
+
+  // 4) подсказка под рюкзаком
   ctx.textAlign = "center";
-  ctx.font = "bold 11px Segoe UI, Arial";
-  ctx.fillStyle = mapHot ? "#4a3b1a" : "#6b5630";
-  ctx.fillText("КАРТА", mx + mw / 2, my + mh + 14);
-  ctx.textAlign = "left";
+  ctx.font = "bold 13px Segoe UI, Arial";
+  ctx.fillStyle = "rgba(255, 235, 190, 0.9)";
+  ctx.fillText("ESC или клик по рюкзаку — закрыть · клик по предмету — использовать", W / 2, Math.min(H - 12, p.y + p.h + 26));
+
+  // 5) всплывающая подсказка о предмете под курсором (самый верхний слой)
+  const hi = game.pocketSlotHover;
+  if (hi >= 0) {
+    const it = game.pocket[hi];
+    if (it && it.qty) {
+      const r = pocketSlotRect(hi);
+      const line1 = it.name;
+      const line2 = it.kind === "bait"
+        ? "Клик — прикормить воду"
+        : (it.kind === "hook" ? "Запасной крючок (уже привязан)" : "Клик — использовать");
+      ctx.font = "bold 13px Segoe UI, Arial";
+      const w1 = ctx.measureText(line1).width;
+      ctx.font = "11px Segoe UI, Arial";
+      const w2 = ctx.measureText(line2).width;
+      const tw = Math.max(w1, w2) + 20;
+      const th = 42;
+      let tx = Math.round(r.x + r.w / 2 - tw / 2);
+      let ty = r.y + r.h + 8;
+      if (ty + th > p.y + p.h - 4) ty = r.y - th - 8;
+      tx = Math.max(8, Math.min(W - tw - 8, tx));
+      ctx.fillStyle = "rgba(10, 20, 30, 0.92)";
+      roundRect(tx, ty, tw, th, 7);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 226, 140, 0.85)";
+      ctx.lineWidth = 1.3;
+      roundRect(tx, ty, tw, th, 7);
+      ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.font = "bold 13px Segoe UI, Arial";
+      ctx.fillStyle = "#ffe8b0";
+      ctx.fillText(line1, tx + tw / 2, ty + 17);
+      ctx.font = "11px Segoe UI, Arial";
+      ctx.fillStyle = "#b7ccd6";
+      ctx.fillText(line2, tx + tw / 2, ty + 33);
+    }
+  }
   ctx.restore();
 }
 
