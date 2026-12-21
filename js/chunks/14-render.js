@@ -2605,6 +2605,7 @@ function drawFishermanShadow() {
   const cx = fishermanScreenX();
   if (cx === null) return;
   const f = C.fisherman;
+  const gy = f.bottomY + rigGroundOffsetY();
   const len = 185;
   const grad = ctx.createLinearGradient(cx + 10, 0, cx - len, 0);
   grad.addColorStop(0, "rgba(8, 16, 24, 0.42)");
@@ -2614,24 +2615,24 @@ function drawFishermanShadow() {
   ctx.fillStyle = grad;
   // вытянутая тень туловища
   ctx.beginPath();
-  ctx.moveTo(cx + 18, f.bottomY + 2);
-  ctx.quadraticCurveTo(cx + 2, f.bottomY - 10, cx - 40, f.bottomY - 7);
-  ctx.quadraticCurveTo(cx - 105, f.bottomY - 4, cx - len, f.bottomY - 1);
-  ctx.quadraticCurveTo(cx - 110, f.bottomY + 8, cx - 46, f.bottomY + 10);
-  ctx.quadraticCurveTo(cx - 10, f.bottomY + 12, cx + 20, f.bottomY + 7);
+  ctx.moveTo(cx + 18, gy + 2);
+  ctx.quadraticCurveTo(cx + 2, gy - 10, cx - 40, gy - 7);
+  ctx.quadraticCurveTo(cx - 105, gy - 4, cx - len, gy - 1);
+  ctx.quadraticCurveTo(cx - 110, gy + 8, cx - 46, gy + 10);
+  ctx.quadraticCurveTo(cx - 10, gy + 12, cx + 20, gy + 7);
   ctx.closePath();
   ctx.fill();
   // голова/кепка в конце тени
   ctx.beginPath();
-  ctx.ellipse(cx - len + 6, f.bottomY, 26, 6.5, -0.02, 0, Math.PI * 2);
+  ctx.ellipse(cx - len + 6, gy, 26, 6.5, -0.02, 0, Math.PI * 2);
   ctx.fill();
   // тонкая тень удочки по настилу
   ctx.strokeStyle = "rgba(8, 16, 24, 0.16)";
   ctx.lineWidth = 3.5;
   ctx.lineCap = "round";
   ctx.beginPath();
-  ctx.moveTo(cx + 12, f.bottomY + 1);
-  ctx.quadraticCurveTo(cx - 70, f.bottomY - 9, cx - 235, f.bottomY - 12);
+  ctx.moveTo(cx + 12, gy + 1);
+  ctx.quadraticCurveTo(cx - 70, gy - 9, cx - 235, gy - 12);
   ctx.stroke();
   ctx.restore();
 }
@@ -2972,7 +2973,7 @@ function drawBobber() {
 function applyRigScreenBase(g) {
   const f = C.fisherman, s = f.scale;
   const dx = f.x - f.fullSheet.anchorX * s;
-  const dy = f.bottomY - f.fullSheet.anchorY * s;
+  const dy = f.bottomY + rigGroundOffsetY() - f.fullSheet.anchorY * s;
   const pose = game.rigPose;
   const fxs = poseFaceScaleX(pose);
   g.setTransform(1, 0, 0, 1, 0, 0);

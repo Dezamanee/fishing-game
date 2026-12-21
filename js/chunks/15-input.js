@@ -40,6 +40,7 @@ function updateHover(pt) {
   const overPocketSlot = pocketSlot >= 0;
   const overPocketMap = pointInPocketMap(pt);
   const overStore = pointInVillageStore(pt);
+  const overFishShop = pointInVillageShop(pt);
   const overShopExit = pointInShopExit(pt) || pointInStoreExit(pt);
   const overShopDoor = pointInShopDoor(pt) || pointInStoreDoor(pt);
   const spNow = game.shop;
@@ -68,6 +69,7 @@ function updateHover(pt) {
   game.pocketMapHover = pointInPocketMap(pt);
   if (game.map) game.map.hover = mapLocIdAt(pt);
   game.storeHover = overStore;
+  game.fishShopHover = overFishShop;
   game.hoverItem = overShopItem ? shopIdx : -1;
   game.shopkeeperHover = overShopkeeper;
   game.sellerHover = sellerIdx;
@@ -76,7 +78,7 @@ function updateHover(pt) {
   game.storeItemHover = storeIdx;
   game.shopExitHover = overShopExit;
   game.shopDoorHover = overShopDoor;
-  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overPocketMap || overStore || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
+  canvas.style.cursor = (overBucket || overCity || clickClose || overPocket || overPocketSlot || overPocketMap || overStore || overFishShop || overShopExit || overShopDoor || overShopItem || overShopkeeper || sellerIdx >= 0 || overSellerClose || overStoreSeller || overStoreShelf || storeIdx >= 0 || overStoreClose) ? "pointer" : "default";
 }
 
 window.addEventListener("keydown", (e) => {
@@ -125,7 +127,8 @@ canvas.addEventListener("pointerdown", (e) => {
   if (game.state === "village") {
     if (game.village && game.village.phase === "idle") {
       if (pocketClickAt(pt)) { updateHover(pt); return; }
-      if (pointInVillageStore(pt)) startVillageToStore();
+      if (pointInVillageStore(pt)) { startVillageToStore(); updateHover(pt); return; }
+      if (pointInVillageShop(pt)) { startVillageLeave(); updateHover(pt); return; }
     }
     updateHover(pt);
     return;
@@ -231,6 +234,8 @@ canvas.addEventListener("pointerleave", () => {
   game.cityHover = false;
   game.signHover = false;
   game.lakeSignHover = false;
+  game.storeHover = false;
+  game.fishShopHover = false;
   game.hoverItem = -1;
   game.shopExitHover = false;
   game.shopDoorHover = false;

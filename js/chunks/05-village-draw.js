@@ -248,175 +248,45 @@ function drawVillageStorefront() {
   ctx.restore();
 }
 
-function drawVillageScene() {
-  // небо
-  const sky = ctx.createLinearGradient(0, 0, 0, 640);
-  sky.addColorStop(0, "#78b9e6");
-  sky.addColorStop(0.62, "#bfe1f4");
-  sky.addColorStop(1, "#eef5e6");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, W, H);
-  // солнце
-  ctx.fillStyle = "rgba(255, 244, 190, 0.22)";
-  ctx.beginPath();
-  ctx.arc(1082, 98, 72, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "rgba(255, 244, 190, 0.92)";
-  ctx.beginPath();
-  ctx.arc(1082, 98, 44, 0, Math.PI * 2);
-  ctx.fill();
-  drawClouds();
+// Фон центра деревни: нативный холст 480×270 из assets/village/odero-village-side-480x270.png
+// (пересобирается odero-village-generator.py), растягивается на весь экран 1280×720
+// без сглаживания (nearest-neighbor). Линия ходьбы — центр тропинки (y ≈ 632 на 720p).
+const villageBgImg = new Image();
+let villageBgReady = false;
+villageBgImg.onload = () => { villageBgReady = true; };
+villageBgImg.onerror = () => { villageBgReady = false; };
+villageBgImg.src = "assets/village/odero-village-side-480x270.png";
 
-  // дальние холмы
-  const far = ctx.createLinearGradient(0, 340, 0, 560);
-  far.addColorStop(0, "rgba(178, 206, 218, 0.86)");
-  far.addColorStop(0.6, "rgba(142, 176, 164, 0.9)");
-  far.addColorStop(1, "rgba(120, 154, 120, 0.92)");
-  ctx.fillStyle = far;
-  ctx.beginPath();
-  ctx.moveTo(0, 565);
-  ctx.lineTo(0, 440);
-  ctx.quadraticCurveTo(160, 352, 350, 410);
-  ctx.quadraticCurveTo(540, 466, 720, 392);
-  ctx.quadraticCurveTo(900, 332, 1080, 420);
-  ctx.quadraticCurveTo(1190, 466, 1280, 410);
-  ctx.lineTo(W, 565);
-  ctx.closePath();
-  ctx.fill();
-  // средние холмы
-  ctx.fillStyle = "#709468";
-  ctx.beginPath();
-  ctx.moveTo(0, 575);
-  ctx.lineTo(0, 480);
-  ctx.quadraticCurveTo(220, 424, 450, 486);
-  ctx.quadraticCurveTo(650, 530, 860, 466);
-  ctx.quadraticCurveTo(1040, 416, 1280, 482);
-  ctx.lineTo(W, 575);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "rgba(206, 226, 160, 0.22)";
-  ctx.beginPath();
-  ctx.ellipse(1020, 500, 210, 24, -0.06, 0, Math.PI * 2);
-  ctx.fill();
-  // дальние деревья на гребне
-  for (let i = 0; i < 34; i++) {
-    const x = 10 + i * (W - 20) / 33 + (bgHash(i + 4) - 0.5) * 14;
-    const h = 18 + bgHash(i * 2.3 + 7) * 22;
-    const base = 506 + bgHash(i + 13) * 10;
-    if (bgHash(i * 1.7) > 0.4) drawFarPine(ctx, x, base, h, "#3b5c4c", "#547a60");
-    else {
-      ctx.fillStyle = "#4a6e55";
-      ctx.beginPath();
-      ctx.ellipse(x, base - h * 0.55, h * 0.36, h * 0.44, 0, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-
-  // трава / лужайка вдоль улицы
-  const lawn = ctx.createLinearGradient(0, 512, 0, 650);
-  lawn.addColorStop(0, "#85a66d");
-  lawn.addColorStop(0.55, "#71955d");
-  lawn.addColorStop(1, "#5f8550");
-  ctx.fillStyle = lawn;
-  ctx.fillRect(0, 512, W, H - 512);
-  // светлые пятна травы
-  ctx.fillStyle = "rgba(196, 220, 146, 0.2)";
-  for (const [ex, ey, rx, ry] of [[170, 545, 140, 16], [520, 552, 190, 18], [930, 540, 170, 16], [1210, 555, 130, 14]]) {
-    ctx.beginPath();
-    ctx.ellipse(ex, ey, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // деревья только по краям и в промежутках между домами — не за крышами
-  drawSpruce(ctx, 14, 580, 150);
-  drawOak(ctx, 234, 579, 106, 0.35, false);
-  drawBirch(ctx, 434, 579, 94, 0.55);
-  drawBirch(ctx, 1034, 579, 92, 0.72);
-
-  // большая церковь на заднем плане, за домами
+function drawVillageDoorHover(r) {
   ctx.save();
-  ctx.translate(704, 566);
-  ctx.scale(2.8, 2.8);
-  drawChurch(ctx, 0, 0, false);
+  ctx.strokeStyle = "#ffe08a";
+  ctx.shadowColor = "rgba(255, 224, 138, 0.85)";
+  ctx.shadowBlur = 14;
+  ctx.lineWidth = 3;
+  roundRect(r.x, r.y, r.w, r.h, 10);
+  ctx.stroke();
   ctx.restore();
+}
 
-  // разные бревенчатые избы вдоль главной улицы
-  const houses = [
-    { x: 30, y: 577, w: 126, h: 82, variant: 0, wall: "#b88652", roof: "#7a4b33", roofPitch: 0.58, seed: 0.12 },
-    { x: 262, y: 575, w: 108, h: 70, variant: 1, wall: "#a57a52", roof: "#62694f", roofPitch: 0.63, seed: 0.34 },
-    { x: 462, y: 578, w: 126, h: 90, variant: 2, wall: "#c49a63", roof: "#8a5138", roofPitch: 0.56, seed: 0.56 },
-    { x: 800, y: 576, w: 112, h: 76, variant: 3, wall: "#9c7550", roof: "#6f5a45", roofPitch: 0.64, seed: 0.78 },
-    { x: 1060, y: 577, w: 138, h: 88, variant: 4, wall: "#b88a5c", roof: "#7b4e36", roofPitch: 0.55, seed: 0.91 }
-  ];
-  for (const hs of houses) drawHouse(ctx, hs);
-  drawVillageStorefront();
-
-  // заборчики вдоль дворов
-  drawVillageFence(22, 202, 585);
-  drawVillageFence(254, 412, 584);
-  drawVillageFence(454, 638, 585);
-  drawVillageFence(644, 790, 584);
-  drawVillageFence(792, 962, 585);
-  drawVillageFence(1052, 1254, 585);
-
-  // главная улица (дорога)
-  const roadTopL = 590, roadTopR = 584;
-  const road = ctx.createLinearGradient(0, 584, 0, H);
-  road.addColorStop(0, "#d7bc8b");
-  road.addColorStop(0.45, "#c4a374");
-  road.addColorStop(1, "#a9885a");
-  ctx.fillStyle = road;
-  ctx.beginPath();
-  ctx.moveTo(0, roadTopL);
-  ctx.lineTo(W, roadTopR);
-  ctx.lineTo(W, H);
-  ctx.lineTo(0, H);
-  ctx.closePath();
-  ctx.fill();
-  // кромка дороги
-  ctx.strokeStyle = "rgba(88, 66, 38, 0.35)";
-  ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(0, roadTopL);
-  ctx.lineTo(W, roadTopR);
-  ctx.stroke();
-  // колеи и полосы дороги
-  ctx.strokeStyle = "rgba(105, 78, 46, 0.18)";
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(0, 642);
-  ctx.quadraticCurveTo(640, 630, 1280, 646);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(0, 690);
-  ctx.quadraticCurveTo(640, 678, 1280, 694);
-  ctx.stroke();
-  // камешки и пятна на дороге
-  for (let i = 0; i < 92; i++) {
-    const px = bgHash(i * 3.1 + 1) * W;
-    const py = 596 + bgHash(i * 5.7 + 2) * (H - 604);
-    const rx = 1.6 + bgHash(i * 2.3 + 3) * 3.6;
-    const ry = rx * (0.35 + bgHash(i + 8) * 0.25);
-    ctx.fillStyle = bgHash(i * 1.9 + 5) > 0.5
-      ? "rgba(108, 84, 52, 0.22)"
-      : "rgba(248, 232, 196, 0.28)";
-    ctx.beginPath();
-    ctx.ellipse(px, py, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
+function drawVillageScene() {
+  ctx.imageSmoothingEnabled = false;
+  if (villageBgReady) {
+    ctx.drawImage(villageBgImg, 0, 0, W, H);
+  } else {
+    // заглушка, пока фон не загрузился
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#4a8ed2");
+    g.addColorStop(0.42, "#c8e4f0");
+    g.addColorStop(0.43, "#9cc06a");
+    g.addColorStop(1, "#5a923a");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
   }
-  // травинки на обочине
-  for (let i = 0; i < 70; i++) {
-    const px = 6 + i * (W - 12) / 69 + (bgHash(i + 31) - 0.5) * 8;
-    const edgeY = roadTopL + (roadTopR - roadTopL) * (px / W);
-    const hh = 4 + bgHash(i * 2.7 + 4) * 7;
-    ctx.strokeStyle = bgHash(i + 7) > 0.5 ? "rgba(48, 82, 42, 0.75)" : "rgba(82, 120, 60, 0.75)";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(px, edgeY + 1);
-    ctx.quadraticCurveTo(px + (bgHash(i * 3.3) - 0.5) * 4, edgeY - hh * 0.5, px + (bgHash(i * 4.1) - 0.5) * 6, edgeY - hh);
-    ctx.stroke();
+  // подсветка дверей магазинов при наведении (координаты — из 10-village.js)
+  if (game.village && game.village.phase === "idle") {
+    if (game.fishShopHover) drawVillageDoorHover(VILLAGE_SHOP_RECT);
+    if (game.storeHover) drawVillageDoorHover(VILLAGE_STORE_RECT);
   }
-
 }
 
 function drawVillageHud() {
@@ -432,7 +302,8 @@ function drawVillageHud() {
   let hint = "";
   if (game.village && game.village.phase === "idle") {
     if (game.storeHover) hint = "ОБЫЧНЫЙ МАГАЗИН «ПРОДУКТЫ» — зайти";
-    else hint = "Рюкзак — карта локаций · дом справа — «ПРОДУКТЫ»";
+    else if (game.fishShopHover) hint = "РЫБОЛОВНЫЙ МАГАЗИН «РЫБА» — зайти";
+    else hint = "Рюкзак — карта локаций · слева — «РЫБА», справа — «ПРОДУКТЫ»";
   }
   else if (game.village && game.village.phase === "leave") hint = "Идёт в рыболовную лавку…";
   else if (game.village && game.village.phase === "toPier") hint = "Возвращается к озеру, на причал…";

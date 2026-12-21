@@ -72,7 +72,7 @@ function solveLegIK(hipX, hipY, ankleX, ankleY) {
 function fullToScreen(p) {
   const f = C.fisherman, fs = f.fullSheet, s = f.scale;
   const dx = f.x - fs.anchorX * s;
-  const dy = f.bottomY - fs.anchorY * s;
+  const dy = f.bottomY + rigGroundOffsetY() - fs.anchorY * s;
   return { x: dx + (p.x + 96) * s, y: dy + (p.y + 56) * s };
 }
 

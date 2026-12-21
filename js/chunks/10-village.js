@@ -3,20 +3,36 @@
 //  Подключается в index.html в порядке номеров.
 //  Глобальные функции/переменные сохранены — см. game.js.bak
 // ============================================================
-// ---------- ДЕРЕВНЯ: ГЛАВНАЯ УЛИЦА ----------
-const VILLAGE_START_X = -300;  // появляется слева за кадром
+// ---------- ДЕРЕВНЯ: ГЛАВНАЯ УЛИЦА (фон assets/village, 480×270 → 1280×720) ----------
+const VILLAGE_START_X = -300;  // появляется слева за кадром (со стороны озера)
 const VILLAGE_STAND_X = 70;    // остановка на главной улице
-const VILLAGE_EXIT_X = 570;    // уходит вправо за кадром
 const VILLAGE_SPEED = 130;     // скорость шага (полных px/с)
-const VILLAGE_STORE_X = (1128 - C.fisherman.x) / C.fisherman.scale; // дверь обычного магазина
-const VILLAGE_STORE_RECT = { x: 1062, y: 492, w: 152, h: 94 };
+const VILLAGE_FEET_DY = 32;    // линия ног — центр тропинки на фоне (native y≈237 → 632 px)
+
+// Двери магазинов на фоне (native 480×270 × 8/3): «РЫБА» слева, «ПРОДУКТЫ» справа
+const VILLAGE_SHOP_RECT = { x: 64, y: 430, w: 82, h: 130 };         // дверь «РЫБА» (native 26..52, 164..208)
+const VILLAGE_SHOP_X = (105 - C.fisherman.x) / C.fisherman.scale;   // остановка у двери «РЫБА»
+const VILLAGE_STORE_RECT = { x: 986, y: 430, w: 82, h: 130 };       // дверь «ПРОДУКТЫ» (native 372..398, 164..208)
+const VILLAGE_STORE_X = (1027 - C.fisherman.x) / C.fisherman.scale; // остановка у двери «ПРОДУКТЫ»
+
+// Вертикальное смещение рига на экране для текущей сцены (в деревне — на центр тропинки)
+function rigGroundOffsetY() {
+  return game.scene === "village" ? VILLAGE_FEET_DY : 0;
+}
+
 function pointInVillageStore(pt) {
   if (game.scene !== "village" || game.state !== "village" || !game.village || game.village.phase !== "idle") return false;
   const r = VILLAGE_STORE_RECT;
   return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
 }
 
-function enterVillage(fromRight, hasBag) {
+function pointInVillageShop(pt) {
+  if (game.scene !== "village" || game.state !== "village" || !game.village || game.village.phase !== "idle") return false;
+  const r = VILLAGE_SHOP_RECT;
+  return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h;
+}
+
+function enterVillage(fromShop, hasBag) {
   startFadeIn();
   game.scene = "village";
   game.cityHover = false;
@@ -24,6 +40,7 @@ function enterVillage(fromRight, hasBag) {
   game.signHover = false;
   game.lakeSignHover = false;
   game.storeHover = false;
+  game.fishShopHover = false;
   game.shopDoorHover = false;
   game.shopExitHover = false;
   game.stow = null;
@@ -38,8 +55,10 @@ function enterVillage(fromRight, hasBag) {
   setState("village");
   game.village = {
     phase: "enter",
-    offsetX: fromRight ? VILLAGE_EXIT_X : VILLAGE_START_X,
-    fromRight: !!fromRight,
+    // из лавки выходит из двери «РЫБА» слева, со стороны озера — входит слева за кадром
+    offsetX: fromShop ? VILLAGE_SHOP_X : VILLAGE_START_X,
+    fromRight: false,
+    fromShop: !!fromShop,
     phaseW: 0,
     t: 0,
     handPoint: null,
@@ -130,20 +149,18 @@ function updateVillage(dt) {
 }
 
 function villageEnter(dt, vl) {
-  const dir = vl.fromRight ? -1 : 1;
+  // Идёт вправо по тропинке: слева за кадром или от двери «РЫБА» — к месту остановки
   if (dt > 0) {
-    vl.offsetX += dir * VILLAGE_SPEED * dt;
+    vl.offsetX += VILLAGE_SPEED * dt;
     vl.phaseW += dt * 9.4;
-    const arrived = vl.fromRight ? vl.offsetX <= VILLAGE_STAND_X : vl.offsetX >= VILLAGE_STAND_X;
-    if (arrived) {
+    if (vl.offsetX >= VILLAGE_STAND_X) {
       vl.offsetX = VILLAGE_STAND_X;
-      vl.phase = vl.fromRight ? "turn" : "idle";
+      vl.phase = "idle";
       vl.t = 0;
-      if (!vl.fromRight) autoTravelFromVillage();
+      autoTravelFromVillage();
     }
   }
-  if (vl.phase === "enter") setVillageWalkPose(vl, vl.fromRight);
-  else if (vl.phase === "turn") setVillageIdlePose(vl, -1, true);
+  if (vl.phase === "enter") setVillageWalkPose(vl, false);
   else setVillageIdlePose(vl);
 }
 
@@ -167,18 +184,20 @@ function villageIdle(dt, vl) {
 }
 
 function villageLeave(dt, vl) {
+  // Идёт влево к двери рыболовного магазина «РЫБА» и заходит внутрь
   vl.t += dt;
-  vl.offsetX += VILLAGE_SPEED * dt;
+  vl.offsetX -= VILLAGE_SPEED * dt;
   vl.phaseW += dt * 9.4;
-  if (vl.offsetX >= VILLAGE_EXIT_X) {
-    vl.offsetX = VILLAGE_EXIT_X;
+  if (vl.offsetX <= VILLAGE_SHOP_X) {
+    vl.offsetX = VILLAGE_SHOP_X;
     vl.handPoint = null;
     game.signHover = false;
     game.lakeSignHover = false;
+    game.fishShopHover = false;
     enterShop();
     return;
   }
-  setVillageWalkPose(vl);
+  setVillageWalkPose(vl, true);
 }
 
 function villageToPier(dt, vl) {

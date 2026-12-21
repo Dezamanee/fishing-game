@@ -672,7 +672,7 @@ function backpackRectFromRig() {
   if (!game.rigPose || !game.rigMatrices || !game.rigMatrices.backMid) return null;
   const f = C.fisherman, s = f.scale;
   const dx = f.x - f.fullSheet.anchorX * s;
-  const dy = f.bottomY - f.fullSheet.anchorY * s;
+  const dy = f.bottomY + rigGroundOffsetY() - f.fullSheet.anchorY * s;
   const fxs = poseFaceScaleX(game.rigPose);
   const centerX = f.x + (game.rigPose.offsetX || 0) * s;
   const M = game.rigMatrices.backMid;
