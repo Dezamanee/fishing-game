@@ -15,9 +15,12 @@ const VILLAGE_SHOP_X = (105 - C.fisherman.x) / C.fisherman.scale;   // оста�
 const VILLAGE_STORE_RECT = { x: 986, y: 430, w: 82, h: 130 };       // дверь «ПРОДУКТЫ» (native 372..398, 164..208)
 const VILLAGE_STORE_X = (1027 - C.fisherman.x) / C.fisherman.scale; // остановка у двери «ПРОДУКТЫ»
 
-// Вертикальное смещение рига на экране для текущей сцены (в деревне — на центр тропинки)
+// Вертикальное смещение рига на экране для текущей сцены:
+// в деревне — на центр тропинки, в рыболовной лавке — на передний край пола
 function rigGroundOffsetY() {
-  return game.scene === "village" ? VILLAGE_FEET_DY : 0;
+  if (game.scene === "village") return VILLAGE_FEET_DY;
+  if (game.scene === "shop") return SHOP_FEET_DY;
+  return 0;
 }
 
 function pointInVillageStore(pt) {

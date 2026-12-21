@@ -4,11 +4,14 @@
 //  Глобальные функции/переменные сохранены — см. game.js.bak
 // ============================================================
 // ---------- МАГАЗИН: ЛОГИКА И ТОВАРЫ ----------
-const SHOP_START_X = -330;   // входит слева за кадром
-const SHOP_HOME_X = -50;     // место у входа (центр ~254)
-const SHOP_COUNTER_X = 273;  // место у прилавка (центр ~900)
+// Новый фон лавки: assets/shop/output/fish-shop-assembled-x4-1280x720.png (320×180 → ×4 NEAREST).
+// Торговка стоит за прилавком слева (~284), рыбак ходит по переднему краю пола (ноги y ≈ 700).
+const SHOP_FEET_DY = 100;    // смещение линии ног рыбака (600 + 100 = 700)
+const SHOP_START_X = -330;   // входит слева за кадром (центр ~ -306)
+const SHOP_HOME_X = 173;     // место у входа (центр ~700)
+const SHOP_COUNTER_X = 58;   // место у прилавка продавца (центр ~470)
 const SHOP_SPEED = 145;      // скорость шага (полных px/с)
-const SHOP_GEAR = { bucketX: 196, bucketBaseY: 607, rodX: 170, rodY: 606, rodRot: -0.95 };
+const SHOP_GEAR = { bucketX: 642, bucketBaseY: 706, rodX: 616, rodY: 700, rodRot: -0.95 };
 
 const SHOP_ITEMS = [
   { name: "Прикормка", short: "Прикормка", kind: "bait", price: 25 },
@@ -32,29 +35,21 @@ function shopUnitRect(unit) {
   return { x: ux, y: 268, w: 144, h: 268 };
 }
 
+// Новый фон: полок нет, товар берётся у торговки за прилавком слева.
+// Все «слоты» указывают на одну точку у прилавка (центр ~470), row = 1 — тянуться вперёд.
 function shopSlotRect(i) {
-  const unit = Math.floor(i / 4), sub = i % 4;
-  const col = sub % 2, row = Math.floor(sub / 2);
-  const u = shopUnitRect(unit);
-  const sx = u.x + 5 + col * 70;
-  const sy = 292 + row * 120;
-  return { x: sx, y: sy, w: 64, h: 112, cx: sx + 32, cy: sy + 56, row, col, unit };
+  const cx = 470, sy = 470;
+  return { x: cx - 32, y: sy, w: 64, h: 112, cx, cy: sy + 56, row: 1, col: 0, unit: 0 };
 }
 
+// Витринных полок в новой лавке нет: товар продаёт торговка за прилавком
+// (покупка — через окно «Товары продавца», клик по торговке). Прямых кликов по полкам нет.
 function shopItemAtPoint(pt) {
-  const sp = game.shop;
-  if (game.state !== "shop" || !sp || sp.phase !== "idle") return -1;
-  for (let i = 0; i < sp.items.length; i++) {
-    const it = sp.items[i];
-    if (it.taken) continue;
-    const r = shopSlotRect(it.slot);
-    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) return i;
-  }
   return -1;
 }
 
-// Продавец за прилавком (рыболов): клик по нему продаёт улов или открывает товары
-const SHOPKEEPER_RECT = { x: 1124, y: 214, w: 152, h: 268 };
+// Торговка за прилавком слева (новый фон): клик по ней продаёт улов или открывает товары
+const SHOPKEEPER_RECT = { x: 206, y: 336, w: 150, h: 214 };
 function pointInShopkeeper(pt) {
   const sp = game.shop;
   if (game.state !== "shop" || !sp) return false;
@@ -164,7 +159,7 @@ function bucketSaleInfo() {
 }
 
 const SHOP_EXIT_BTN = { x: W / 2 - 112, y: H - 70, w: 224, h: 44 };
-const SHOP_DOOR_RECT = { x: 34, y: 226, w: 148, h: 328 };
+const SHOP_DOOR_RECT = { x: 952, y: 104, w: 168, h: 320 }; // дверь на задней стене (новый фон)
 
 function shopCanExit() {
   const sp = game.shop;
@@ -184,7 +179,7 @@ function pointInShopDoor(pt) {
   return pt.x >= d.x && pt.x <= d.x + d.w && pt.y >= d.y && pt.y <= d.y + d.h;
 }
 
-const SHOP_GEAR_PICK_X = -47; // место у двери, где лежат удочка и ведро
+const SHOP_GEAR_PICK_X = 176; // место, где лежат удочка и ведро (центр ~706)
 function beginShopExitToGear(sp) {
   sp.doorOpen = 0;
   if (sp.gearPlaced || sp.bucketPlaced) {
@@ -325,11 +320,11 @@ function setShopWalkPose(sp, facingLeft) {
   sp.bagHand = sp.exitBag ? rigHandPoint(pose, built.matrices) : null;
 }
 
-function setShopIdlePose(sp) {
+function setShopIdlePose(sp, facingLeft) {
   const breath = Math.sin(sp.t * 1.8) * 0.5;
   const pose = {
     offsetX: sp.offsetX,
-    facingLeft: false,
+    facingLeft: !!facingLeft,
     hipDrop: 0.4 + breath * 0.2,
     lean0: 1.8,
     bend1: 0.8,
@@ -376,11 +371,12 @@ function setShopGearStandPose(sp, faceScaleX) {
   sp.bucketSwing = 0;
 }
 
-const SHOP_PLACE_X = 280;
-// Стулья ставятся на пол слева от прилавка, рядком, не на кассу и не на столешницу
-const SHOP_CHAIR_SPOTS = [{ x: 808, y: 600 }, { x: 900, y: 600 }];
+const SHOP_PLACE_X = 58;   // кладёт покупку у прилавка продавца (центр ~470)
+// Стулья ставятся на пол перед прилавком, рядком, не на стойку
+const SHOP_CHAIR_SPOTS = [{ x: 560, y: 700 }, { x: 660, y: 700 }];
 const SHOP_CHAIR_HAND_DX = 57; // смещение кистей в глубоком наклоне от центра рыбака
-const SHOP_STEPBACK_X = 130;
+const SHOP_STEPBACK_X = 173; // отходит от прилавка вправо, к месту у входа (центр ~700)
+const SHOP_EXIT_OFF_X = -290; // уходит влево за кадр (центр ~ -226)
 
 function shopHandAnchor(sp, pose, built) {
   const rh = rigHandPoint(pose, built.matrices);
@@ -643,7 +639,7 @@ function shopToCounter(dt, sp) {
     sp.phase = "counter";
     sp.t = 0;
     sp.phaseW = 0;
-    setShopIdlePose(sp);
+    setShopIdlePose(sp, true); // лицом к торговке слева
     if (sp.pendingSell) {
       sp.pendingSell = false;
       startShopSell(sp);
@@ -653,8 +649,8 @@ function shopToCounter(dt, sp) {
 
 function shopCounter(dt, sp) {
   sp.t += dt;
-  setShopIdlePose(sp);
-  // Стоит у прилавка с ведром и ждёт клика по рыболову — сам не продаёт
+  setShopIdlePose(sp, true);
+  // Стоит у прилавка с ведром и ждёт клика по торговке — сам не продаёт
 }
 
 function shopSell(dt, sp) {
@@ -665,7 +661,7 @@ function shopSell(dt, sp) {
   const lift = Math.sin(Math.PI * Math.max(0, Math.min(1, p / 0.85)));
   const pose = {
     offsetX: sp.offsetX,
-    facingLeft: false,
+    facingLeft: true,
     hipDrop: 0.4 + Math.sin(sp.t * 1.8) * 0.15,
     lean0: 2 + 3 * lift,
     bend1: 1,
@@ -699,7 +695,7 @@ function shopSell(dt, sp) {
 
 function shopSold(dt, sp) {
   sp.t += dt;
-  setShopIdlePose(sp);
+  setShopIdlePose(sp, true);
 }
 
 function shopIdle(dt, sp) {
@@ -756,7 +752,7 @@ function shopPickItem(dt, sp) {
   }
   const pose = {
     offsetX: sp.offsetX,
-    facingLeft: false,
+    facingLeft: true,
     hipDrop: 0.4 + (upper ? 0.4 : 1.6) * up * (1 - down),
     lean0: 2 + (upper ? 4 : 3) * up * (1 - down),
     bend1: 1 + 0.5 * up * (1 - down),
@@ -810,7 +806,7 @@ function shopToPocket(dt, sp) {
   const outK = easeInOutQuad(Math.max(0, (p - 0.58) / 0.42));
   const pose = {
     offsetX: sp.offsetX,
-    facingLeft: false,
+    facingLeft: true,
     hipDrop: 0.4,
     lean0: 2,
     bend1: 1,
@@ -840,7 +836,7 @@ function shopToPocket(dt, sp) {
   if (p >= 1) {
     sp.phase = "idle";
     sp.t = 0;
-    setShopIdlePose(sp);
+    setShopIdlePose(sp, true);
   }
 }
 
@@ -888,7 +884,7 @@ function shopPlaceItem(dt, sp) {
   }
   const pose = {
     offsetX: sp.offsetX,
-    facingLeft: false,
+    facingLeft: true,
     hipDrop: chair ? 0.4 + 49.6 * bend : 0.4 + 10 * bend,
     lean0: chair ? 2 + 48 * bend : 2 + 24 * bend,
     bend1: chair ? 1 + 7 * bend : 1 + 4 * bend,
@@ -925,11 +921,12 @@ function shopPlaceItem(dt, sp) {
 }
 
 function shopStepBack(dt, sp) {
+  // Отходит от прилавка вправо, к месту у входа
   sp.t += dt;
   sp.phaseW += dt * 9.4;
-  sp.offsetX = Math.max(SHOP_STEPBACK_X, sp.offsetX - SHOP_SPEED * dt);
-  setShopWalkPose(sp, true);
-  if (sp.offsetX <= SHOP_STEPBACK_X + 0.001) {
+  sp.offsetX = Math.min(SHOP_STEPBACK_X, sp.offsetX + SHOP_SPEED * dt);
+  setShopWalkPose(sp, false);
+  if (sp.offsetX >= SHOP_STEPBACK_X - 0.001) {
     sp.offsetX = SHOP_STEPBACK_X;
     sp.phase = "idle";
     sp.t = 0;
@@ -967,7 +964,7 @@ function shopExitTakeItems(dt, sp) {
   bend = Math.max(0, Math.min(1, bend));
   const pose = {
     offsetX: sp.offsetX,
-    facingLeft: false,
+    facingLeft: true,
     hipDrop: 0.4 + 24 * bend,
     lean0: 2 + 32 * bend,
     bend1: 1 + 6 * bend,
@@ -1063,13 +1060,13 @@ function shopExitTakeGear(dt, sp) {
 }
 
 function shopLeave(dt, sp) {
-  // Открывает дверь и выходит с вещами и покупками через проём
+  // Выходит с вещами и покупками влево за кадр (новый фон: дверь на задней стене — декор)
   sp.t += dt;
   sp.phaseW += dt * 9.4;
   sp.offsetX -= SHOP_SPEED * dt;
   sp.doorOpen = interiorDoorOpenK(sp.offsetX);
   setShopWalkPose(sp, true);
-  if (sp.offsetX <= DOOR_CENTER_X + 0.01) {
+  if (sp.offsetX <= SHOP_EXIT_OFF_X + 0.01) {
     returnToVillageFromShop();
     return;
   }

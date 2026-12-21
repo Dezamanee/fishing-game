@@ -683,7 +683,7 @@ function drawShopPlacedItems(sp) {
   }
 }
 
-// Общая дверь магазинов: открывается при выходе, за ней видна улица
+// Общая дверь магазинов (интерьер «Продуктов»): открывается при выходе, за ней видна улица
 const DOOR_OPEN_START_X = -55;
 const DOOR_CENTER_X = (108 - C.fisherman.x) / C.fisherman.scale;
 function interiorDoorOpenK(offsetX) {
@@ -812,106 +812,42 @@ function drawInteriorDoor(openK, hover) {
   ctx.restore();
 }
 
+// ---------- НОВЫЙ ФОН РЫБОЛОВНОЙ ЛАВКИ ----------
+// Ассеты: assets/shop/output/ (генератор — assets/shop/work/build.py, 320×180 → ×4 NEAREST).
+// Комната с мебелью и торговкой: fish-shop-assembled-x4-1280x720.png (1280×720, 1:1).
+const shopBgImg = new Image();
+let shopBgReady = false;
+shopBgImg.onload = () => { shopBgReady = true; };
+shopBgImg.onerror = () => { shopBgReady = false; };
+shopBgImg.src = "assets/shop/output/fish-shop-assembled-x4-1280x720.png";
+
+function drawShopHoverRect(r) {
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 224, 138, 0.95)";
+  ctx.shadowColor = "rgba(255, 220, 120, 0.85)";
+  ctx.shadowBlur = 14;
+  ctx.lineWidth = 3;
+  roundRect(r.x, r.y, r.w, r.h, 12);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawShopScene() {
   const sp = game.shop;
-  // стены
-  const wall = ctx.createLinearGradient(0, 0, 0, 545);
-  wall.addColorStop(0, "#cfb083");
-  wall.addColorStop(0.55, "#dac39d");
-  wall.addColorStop(1, "#b99a6f");
-  ctx.fillStyle = wall;
-  ctx.fillRect(0, 0, W, 545);
-  ctx.strokeStyle = "rgba(95, 65, 38, 0.14)";
-  ctx.lineWidth = 2;
-  for (let x = 24; x < W; x += 48) {
-    ctx.beginPath();
-    ctx.moveTo(x, 44);
-    ctx.lineTo(x, 534);
-    ctx.stroke();
+  ctx.imageSmoothingEnabled = false;
+  if (shopBgReady) {
+    ctx.drawImage(shopBgImg, 0, 0, W, H);
+  } else {
+    // заглушка, пока фон не загрузился
+    ctx.fillStyle = "#2a1c10";
+    ctx.fillRect(0, 0, W, H);
   }
-  // потолочная балка
-  ctx.fillStyle = "#5b3d23";
-  ctx.fillRect(0, 0, W, 36);
-  ctx.fillStyle = "#7a5330";
-  ctx.fillRect(0, 36, W, 10);
-  ctx.fillStyle = "rgba(20, 12, 6, 0.35)";
-  ctx.fillRect(0, 46, W, 5);
 
-  // вывеска над полками
-  ctx.fillStyle = "#2f1d10";
-  roundRect(424, 82, 372, 64, 10);
-  ctx.fill();
-  ctx.fillStyle = "#7a4d28";
-  roundRect(427, 85, 366, 58, 8);
-  ctx.fill();
-  ctx.fillStyle = "#3a2614";
-  roundRect(433, 91, 354, 46, 6);
-  ctx.fill();
-  ctx.strokeStyle = "#c89557";
-  ctx.lineWidth = 2;
-  roundRect(427, 85, 366, 58, 8);
-  ctx.stroke();
-  ctx.textAlign = "center";
-  ctx.font = "bold 24px Segoe UI, Arial";
-  ctx.fillStyle = "#f0dcb0";
-  ctx.fillText("РЫБОЛОВ · СКУПКА РЫБЫ", 610, 122);
+  // подсветка интерактивных зон: торговка за прилавком и дверь на задней стене
+  if (sp && !sp.sellerOpen && game.shopkeeperHover) drawShopHoverRect(SHOPKEEPER_RECT);
+  if (shopCanExit() && game.shopDoorHover) drawShopHoverRect(SHOP_DOOR_RECT);
 
-  // дверь слева (открывается при выходе)
-  drawInteriorDoor(sp ? sp.doorOpen || 0 : 0, shopCanExit() && game.shopDoorHover);
-  // придверный коврик
-  ctx.fillStyle = "#6d3b2c";
-  ctx.beginPath();
-  ctx.ellipse(150, 624, 96, 20, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(230,200,150,0.35)";
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // пол
-  const floor = ctx.createLinearGradient(0, 536, 0, H);
-  floor.addColorStop(0, "#80603c");
-  floor.addColorStop(0.5, "#6f4f2f");
-  floor.addColorStop(1, "#573b22");
-  ctx.fillStyle = floor;
-  ctx.fillRect(0, 536, W, H - 536);
-  ctx.fillStyle = "#3f2a17";
-  ctx.fillRect(0, 530, W, 8);
-  ctx.strokeStyle = "rgba(45, 28, 14, 0.35)";
-  ctx.lineWidth = 2;
-  for (const py of [570, 612, 656, 700]) {
-    ctx.beginPath();
-    ctx.moveTo(0, py);
-    ctx.lineTo(W, py);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = "rgba(40, 25, 12, 0.22)";
-  ctx.lineWidth = 1.5;
-  for (let i = 0; i < 14; i++) {
-    const px = 30 + i * 98;
-    ctx.beginPath();
-    ctx.moveTo(px, 570);
-    ctx.lineTo(px - 16, 612);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.moveTo(px + 42, 612);
-    ctx.lineTo(px + 24, 656);
-    ctx.stroke();
-  }
-  // ковёр в центре зала
-  ctx.fillStyle = "#7d342a";
-  ctx.beginPath();
-  ctx.ellipse(555, 652, 220, 34, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = "rgba(235, 205, 150, 0.35)";
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.ellipse(555, 652, 192, 27, 0, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // стеллажи с товарами
-  drawShopShelves(sp);
-
-  // у двери стоит только удочка; ведро рыбак несёт с собой к прилавку
+  // у входа стоит только удочка; ведро рыбак несёт с собой к прилавку
   if (sp && sp.gearPlaced) {
     const img = rigImgs.rod, part = C.fisherman.rigParts.rod;
     if (img && img.naturalWidth && part) {
@@ -927,216 +863,7 @@ function drawShopScene() {
     if (sp.bucketPlaced) drawBucketAt(SHOP_GEAR.bucketX, SHOP_GEAR.bucketBaseY, true);
   }
 
-  // продавец за прилавком
-  drawShopkeeper();
-
-  // прилавок
-  ctx.fillStyle = "rgba(20, 14, 8, 0.3)";
-  ctx.beginPath();
-  ctx.ellipse(1110, 650, 180, 13, 0, 0, Math.PI * 2);
-  ctx.fill();
-  const counterWood = ctx.createLinearGradient(0, 486, 0, 650);
-  counterWood.addColorStop(0, "#8c5c34");
-  counterWood.addColorStop(0.6, "#704726");
-  counterWood.addColorStop(1, "#4f3119");
-  ctx.fillStyle = counterWood;
-  roundRect(942, 486, 338, 164, 4);
-  ctx.fill();
-  ctx.strokeStyle = "#3b2513";
-  ctx.lineWidth = 3;
-  roundRect(942, 486, 338, 164, 4);
-  ctx.stroke();
-  for (let i = 0; i < 3; i++) {
-    const px = 952 + i * 110;
-    ctx.fillStyle = "rgba(35, 20, 10, 0.35)";
-    ctx.fillRect(px, 500, 98, 132);
-    ctx.strokeStyle = "rgba(205, 155, 95, 0.28)";
-    ctx.lineWidth = 2;
-    ctx.strokeRect(px, 500, 98, 132);
-  }
-  // столешница
-  const topWood = ctx.createLinearGradient(0, 466, 0, 488);
-  topWood.addColorStop(0, "#d4a36a");
-  topWood.addColorStop(0.45, "#b5804c");
-  topWood.addColorStop(1, "#855830");
-  ctx.fillStyle = topWood;
-  roundRect(934, 466, 346, 22, 4);
-  ctx.fill();
-  ctx.strokeStyle = "#3b2513";
-  ctx.lineWidth = 2;
-  roundRect(934, 466, 346, 22, 4);
-  ctx.stroke();
-  ctx.fillStyle = "rgba(255, 232, 190, 0.35)";
-  ctx.fillRect(940, 469, 334, 3);
-
-  // Объёмная 3D-касса на столешнице (стоит справа, товары кладутся левее неё)
-  const regX = 1076, regY = 442, regW = 112, regH = 30;
-  const regSum = sp ? (shopPlacedTotal(sp) || sp.saleTotal || 0) : 0;
-  ctx.save();
-  // тень на столешнице
-  ctx.fillStyle = "rgba(16, 10, 6, 0.35)";
-  ctx.beginPath();
-  ctx.ellipse(regX + regW / 2 + 7, regY + regH + 2, regW * 0.58, 7, 0, 0, Math.PI * 2);
-  ctx.fill();
-  // правая боковая грань корпуса
-  ctx.fillStyle = "#1f262d";
-  ctx.strokeStyle = "#11161b";
-  ctx.lineWidth = 2;
-  ctx.beginPath();
-  ctx.moveTo(regX + regW, regY + 4);
-  ctx.lineTo(regX + regW + 14, regY - 5);
-  ctx.lineTo(regX + regW + 14, regY + regH - 11);
-  ctx.lineTo(regX + regW, regY + regH);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // верхняя грань корпуса
-  ctx.fillStyle = "#4d5863";
-  ctx.beginPath();
-  ctx.moveTo(regX, regY);
-  ctx.lineTo(regX + 14, regY - 9);
-  ctx.lineTo(regX + regW + 14, regY - 9);
-  ctx.lineTo(regX + regW, regY);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  // передняя панель с денежным ящиком
-  const regGrad = ctx.createLinearGradient(0, regY, 0, regY + regH);
-  regGrad.addColorStop(0, "#46525e");
-  regGrad.addColorStop(0.45, "#333e48");
-  regGrad.addColorStop(1, "#242c33");
-  ctx.fillStyle = regGrad;
-  roundRect(regX, regY, regW, regH, 4);
-  ctx.fill();
-  ctx.strokeStyle = "#11161b";
-  ctx.lineWidth = 2.2;
-  roundRect(regX, regY, regW, regH, 4);
-  ctx.stroke();
-  ctx.fillStyle = "rgba(255, 255, 255, 0.18)";
-  ctx.fillRect(regX + 5, regY + 3, regW - 10, 2);
-  // линия денежного ящика
-  ctx.strokeStyle = "rgba(10, 14, 18, 0.75)";
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.moveTo(regX + 5, regY + 15);
-  ctx.lineTo(regX + regW - 5, regY + 15);
-  ctx.stroke();
-  ctx.fillStyle = "rgba(255, 255, 255, 0.12)";
-  ctx.fillRect(regX + 5, regY + 17, regW - 10, 1);
-  // утопленная ручка-выемка ящика
-  ctx.fillStyle = "#151b21";
-  roundRect(regX + 36, regY + 8, 40, 5, 2.5);
-  ctx.fill();
-  ctx.fillStyle = "#6c7b88";
-  roundRect(regX + 39, regY + 9, 34, 2, 1);
-  ctx.fill();
-  // замочная скважина
-  ctx.fillStyle = "#c7a45a";
-  ctx.beginPath();
-  ctx.arc(regX + 97, regY + 9, 2.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.fillStyle = "#2a2014";
-  ctx.fillRect(regX + 96, regY + 9, 2, 5);
-  // клавиатура на наклонной верхней грани (в перспективе)
-  ctx.fillStyle = "#1b2228";
-  ctx.beginPath();
-  ctx.moveTo(regX + 20, regY - 6);
-  ctx.lineTo(regX + 74, regY - 6);
-  ctx.lineTo(regX + 82, regY - 1);
-  ctx.lineTo(regX + 12, regY - 1);
-  ctx.closePath();
-  ctx.fill();
-  for (let r = 0; r < 3; r++) {
-    for (let c = 0; c < 5; c++) {
-      const kx = regX + 17 + c * 11 + r * 1.5;
-      const ky = regY - 5.5 + r * 1.7;
-      ctx.fillStyle = (c === 4 && r === 0) ? "#c77b4a" : "#8d9aa6";
-      ctx.beginPath();
-      ctx.moveTo(kx, ky);
-      ctx.lineTo(kx + 7, ky);
-      ctx.lineTo(kx + 9, ky + 1.2);
-      ctx.lineTo(kx + 2, ky + 1.2);
-      ctx.closePath();
-      ctx.fill();
-    }
-  }
-  // поднятый дисплей с суммой (наклонный экран в объёме)
-  ctx.fillStyle = "#1a2026";
-  ctx.strokeStyle = "#0d1115";
-  ctx.lineWidth = 1.8;
-  ctx.beginPath();
-  ctx.moveTo(regX + 6, 412);
-  ctx.lineTo(regX + 58, 405);
-  ctx.lineTo(regX + 65, 399);
-  ctx.lineTo(regX + 13, 406);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = "#2c353e";
-  ctx.beginPath();
-  ctx.moveTo(regX + 58, 405);
-  ctx.lineTo(regX + 65, 399);
-  ctx.lineTo(regX + 63, 426);
-  ctx.lineTo(regX + 56, 432);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  const dispGrad = ctx.createLinearGradient(regX + 8, 411, regX + 58, 431);
-  dispGrad.addColorStop(0, "#314145");
-  dispGrad.addColorStop(1, "#19242a");
-  ctx.fillStyle = dispGrad;
-  ctx.beginPath();
-  ctx.moveTo(regX + 7, 412);
-  ctx.lineTo(regX + 57, 406);
-  ctx.lineTo(regX + 56, 431);
-  ctx.lineTo(regX + 8, 438);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = "#9fe08a";
-  ctx.beginPath();
-  ctx.moveTo(regX + 11, 414.5);
-  ctx.lineTo(regX + 53, 409.5);
-  ctx.lineTo(regX + 52.5, 427.5);
-  ctx.lineTo(regX + 11.5, 433.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "rgba(255,255,255,0.3)";
-  ctx.beginPath();
-  ctx.moveTo(regX + 12, 415);
-  ctx.lineTo(regX + 26, 413.5);
-  ctx.lineTo(regX + 16, 432);
-  ctx.lineTo(regX + 12, 432.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.fillStyle = "#1d3a22";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.font = "bold 10px Consolas, monospace";
-  ctx.save();
-  ctx.translate(regX + 33, 421);
-  ctx.rotate(-0.12);
-  ctx.fillText(`${regSum} ₽`, 0, 0);
-  ctx.restore();
-  ctx.font = "bold 5px Segoe UI, Arial";
-  ctx.fillText("ИТОГ", regX + 34, 431);
-  ctx.textBaseline = "alphabetic";
-  // чековый отсек справа сверху
-  ctx.fillStyle = "#2a323a";
-  roundRect(regX + 76, 427, 28, 15, 2);
-  ctx.fill();
-  ctx.strokeStyle = "#12171c";
-  ctx.lineWidth = 1.5;
-  roundRect(regX + 76, 427, 28, 15, 2);
-  ctx.stroke();
-  ctx.fillStyle = "#e8e2cf";
-  ctx.fillRect(regX + 80, 418, 18, 10);
-  ctx.fillStyle = "#9b9585";
-  ctx.fillRect(regX + 83, 421, 11, 1);
-  ctx.fillRect(regX + 83, 424, 8, 1);
-  ctx.restore();
-
-  // купленные предметы, поставленные у кассы
+  // купленные предметы, поставленные у прилавка
   drawShopPlacedItems(sp);
 }
 
@@ -1421,11 +1148,11 @@ function drawShopHud() {
           ? `Клик по продавцу — продать улов (${bucketSaleInfo().total} ₽)`
           : "Клик по продавцу — открыть товары";
       } else {
-        hint = "Клик по товару на полке или по продавцу — купить · с уловом клик по продавцу — продать";
+        hint = "Клик по продавцу — товары, с уловом — продать · дверь — выйти в деревню · рюкзак — карта";
       }
     }
-    else if (sp.phase === "walkToItem") hint = "Идёт к полке…";
-    else if (sp.phase === "pickItem") hint = "Берёт предмет с полки…";
+    else if (sp.phase === "walkToItem") hint = "Идёт к прилавку продавца…";
+    else if (sp.phase === "pickItem") hint = "Берёт товар у продавца…";
     else if (sp.phase === "toPocket") hint = "Кладёт покупку в рюкзак…";
     else if (sp.phase === "carryToCounter") hint = sp.carried && shopItemIsChair(sp.carried) ? "Несёт стул двумя руками к кассе…" : "Несёт покупку к кассе…";
     else if (sp.phase === "placeItem") hint = sp.carried && shopItemIsChair(sp.carried) ? "Ставит стул возле кассы…" : "Кладёт предмет у кассы…";
